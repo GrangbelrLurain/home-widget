@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Every widget background is transparent: no fill is set on any widget view.
+         Readability comes only from white text with a strong dark shadow. -->
+    <style name="WidgetText">
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:shadowColor">@color/widget_shadow</item>
+        <item name="android:shadowDx">2</item>
+        <item name="android:shadowDy">2</item>
+        <item name="android:shadowRadius">4</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:lineSpacingExtra">0dp</item>
+    </style>
+    <style name="WidgetDate" parent="WidgetText">
+        <item name="android:textSize">28sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="WidgetBody" parent="WidgetText">
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="WidgetDayHeader" parent="WidgetText">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="WidgetScheduleTime" parent="WidgetText">
+        <item name="android:textSize">13.5sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="WidgetSmall" parent="WidgetText">
+        <item name="android:textSize">13.5sp</item>
+    </style>
+</resources>

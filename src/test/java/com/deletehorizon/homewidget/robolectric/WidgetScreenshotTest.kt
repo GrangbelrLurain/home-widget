@@ -1,0 +1,248 @@
+package com.deletehorizon.homewidget.robolectric
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
+import com.deletehorizon.homewidget.pure.AgentBot
+import com.deletehorizon.homewidget.pure.AgentInfo
+import com.deletehorizon.homewidget.pure.AgentUsage
+import com.deletehorizon.homewidget.pure.BotState
+import com.deletehorizon.homewidget.pure.DeviceEventRaw
+import com.deletehorizon.homewidget.pure.FetchStatus
+import com.deletehorizon.homewidget.pure.ItineraryItem
+import com.deletehorizon.homewidget.pure.LayoutModel
+import com.deletehorizon.homewidget.pure.UsageStatus
+import com.deletehorizon.homewidget.pure.UsageWindow
+import com.deletehorizon.homewidget.pure.WindowKind
+import com.deletehorizon.homewidget.widget.RenderModel
+import com.deletehorizon.homewidget.widget.WidgetRenderer
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
+import java.time.LocalTime
+
+/**
+ * Renders the cover (360x700) and unfolded (750x700) sizes over white, dark
+ * and busy leafy/brick synthetic backgrounds for four scenarios (normal,
+ * unconfigured, long titles with many events, stale agents with heavy usage),
+ * saving PNGs to docs/screenshots/ with fictional data.
+ *
+ * When a Korean font is available outside the repo (for example under
+ * ~/.cache/home-widget-fonts/), it is applied to the inflated views so the
+ * Korean text renders in environments without a Korean system font.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class WidgetScreenshotTest {
+
+    private val context get() = RuntimeEnvironment.getApplication()
+
+    private val sizes = listOf(
+        Triple("cover-360x700", 360, 700),
+        Triple("unfolded-750x700", 750, 700),
+    )
+
+    private enum class Bg { WHITE, DARK, BUSY }
+    private enum class Scenario { NORMAL, UNCONFIGURED, LONG, STALE, UNAUTHORIZED, OFFLINE_OLD }
+
+    @Test
+    fun renderScreenshotsForAllSizesBackgroundsAndScenarios() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val outDir = screenshotsDir()
+        outDir.mkdirs()
+        // Static Regular/Bold files render at their true weights; the variable
+        // KR font renders thin in this path, so it is only a fallback.
+        val cjkRegular = fontFile("NotoSansCJKkr-Regular.otf")
+        val cjkBold = fontFile("NotoSansCJKkr-Bold.otf")
+        val krFont = fontFile("NotoSansKR.ttf")
+        val regularTypeface = cjkRegular?.let { Typeface.createFromFile(it) }
+            ?: krFont?.let { Typeface.createFromFile(it) }
+        val boldTypeface = cjkBold?.let { Typeface.createFromFile(it) }
+            ?: regularTypeface?.let { Typeface.create(it, Typeface.BOLD) }
+
+        for ((sizeName, wDp, hDp) in sizes) {
+            val entry = LayoutModel.entryForSize(wDp.toDouble(), hDp.toDouble())
+            val spec = LayoutModel.specForSize(entry.widthDp, entry.heightDp)
+            for (bg in Bg.values()) {
+                for (scenario in Scenario.values()) {
+                    val model = scenarioModel(scenario)
+                    val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 9)
+                    val view = rv.apply(context, FrameLayout(context))
+                    if (regularTypeface != null) applyFont(view, regularTypeface, boldTypeface)
+                    val wPx = (wDp * 2f).toInt()
+                    val hPx = (hDp * 2f).toInt()
+                    view.measure(
+                        View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
+                    )
+                    view.layout(0, 0, wPx, hPx)
+                    val bitmap = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bitmap)
+                    drawBackground(canvas, wPx, hPx, bg)
+                    view.draw(canvas)
+                    val file = File(
+                        outDir,
+                        "widget_${sizeName}_${scenario.name.lowercase()}_${bg.name.lowercase()}.png",
+                    )
+                    FileOutputStream(file).use { out ->
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                    }
+                    bitmap.recycle()
+                    println("screenshot saved: ${file.absolutePath}")
+                }
+            }
+        }
+    }
+
+    private fun scenarioModel(scenario: Scenario): RenderModel {
+        val base = WidgetFixtures.model(marginDp = 20)
+        return when (scenario) {
+            Scenario.NORMAL -> base
+            Scenario.UNCONFIGURED -> base.copy(
+                status = FetchStatus.NOT_CONFIGURED,
+                dashboard = null,
+                fetchedAt = null,
+                calendarFailed = false,
+                calendarNoPermission = false,
+            )
+            Scenario.UNAUTHORIZED -> base.copy(status = FetchStatus.UNAUTHORIZED)
+            Scenario.OFFLINE_OLD -> base.copy(
+                status = FetchStatus.OFFLINE,
+                fetchedAt = WidgetFixtures.NOW.minusSeconds(3 * 3600),
+            )
+            Scenario.LONG -> {
+                val today = WidgetFixtures.TODAY
+                val itinerary = listOf(
+                    ItineraryItem(
+                        "L1", "t1", "긴 여행", "오전 전체 회의에서 분기별 사업 계획을 길게 발표하고 질의응답 진행",
+                        today, LocalTime.of(14, 0), "본사 대회의실",
+                        "https://home-lab.example.com/trips/t1/itinerary/L1",
+                    ),
+                    ItineraryItem(
+                        "L2", "t1", "긴 여행", "김포공항에서 출발해 제주도로 이동하는 항공편 탑승 수속과 보안 검색",
+                        today.plusDays(1), LocalTime.of(9, 30), "김포공항 국내선 터미널",
+                        "https://home-lab.example.com/trips/t1/itinerary/L2",
+                    ),
+                    ItineraryItem(
+                        "L3", "t1", "긴 여행", "제주 시내 렌터카 인수 후 숙소로 이동해 체크인하고 저녁 식사 예약 확인",
+                        today.plusDays(1), LocalTime.of(16, 0), "제주터미널 렌터카",
+                        "https://home-lab.example.com/trips/t1/itinerary/L3",
+                    ),
+                    ItineraryItem(
+                        "L4", "t1", "긴 여행", "성산일출봉 등반 후 인근 카페에서 여유롭게 휴식을 취하다가 오후 일정 재개",
+                        today.plusDays(2), LocalTime.of(11, 0), "성산일출봉 입구",
+                        "https://home-lab.example.com/trips/t1/itinerary/L4",
+                    ),
+                )
+                val devices = listOf(
+                    DeviceEventRaw(201, "담당자와 길게 통화하며 이번 주 업무 범위와 마감 일정을 상세하게 조율하는 회의", WidgetFixtures.NOW.plusSeconds(3600), WidgetFixtures.NOW.plusSeconds(7200), false, 7, null, 1, 1, "전화 회의"),
+                    DeviceEventRaw(202, "동네 병원 정기 검진 예약으로 혈압과 혈액 검사를 받고 결과 상담까지 포함", WidgetFixtures.NOW.plusSeconds(9000), WidgetFixtures.NOW.plusSeconds(12600), false, 7, null, 1, 1, null),
+                )
+                base.copy(
+                    dashboard = base.dashboard?.copy(itinerary = itinerary),
+                    deviceEvents = base.deviceEvents + devices,
+                )
+            }
+            Scenario.STALE -> {
+                val staleAgents = AgentInfo(
+                    reportedAt = WidgetFixtures.NOW.minusSeconds(2 * 3600),
+                    bots = listOf(
+                        AgentBot("집사", BotState.WORKING, 2),
+                        AgentBot("사서", BotState.NEEDS_ATTENTION, 0),
+                    ),
+                    usage = listOf(
+                        AgentUsage(
+                            "claude", UsageStatus.OK,
+                            listOf(UsageWindow(WindowKind.SESSION, 95, WidgetFixtures.NOW.plusSeconds(3600))),
+                        ),
+                        AgentUsage("antigravity", UsageStatus.UNAVAILABLE, emptyList()),
+                    ),
+                )
+                base.copy(dashboard = base.dashboard?.copy(agents = staleAgents))
+            }
+        }
+    }
+
+    private fun applyFont(root: View, regular: Typeface, bold: Typeface?) {
+        fun walk(v: View) {
+            if (v is TextView) {
+                val isBold = v.typeface?.isBold == true
+                v.typeface = if (isBold && bold != null) bold else regular
+                v.includeFontPadding = false
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(root)
+    }
+
+    private fun fontFile(name: String): File? {
+        val home = System.getProperty("user.home") ?: return null
+        val f = File(home, ".cache/home-widget-fonts/$name")
+        return f.takeIf { it.isFile }
+    }
+
+    private fun screenshotsDir(): File {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".")
+        while (dir != null) {
+            if (File(dir, "settings.gradle.kts").isFile) return File(dir, "docs/screenshots")
+            dir = dir.parentFile
+        }
+        return File("docs/screenshots")
+    }
+
+    private fun drawBackground(canvas: Canvas, w: Int, h: Int, bg: Bg) {
+        when (bg) {
+            Bg.WHITE -> canvas.drawColor(Color.rgb(0xF4, 0xF4, 0xEF))
+            Bg.DARK -> canvas.drawColor(Color.rgb(0x10, 0x16, 0x0F))
+            Bg.BUSY -> {
+                // Brick courses.
+                val brickPaint = Paint().apply { color = Color.rgb(0xB0, 0x7A, 0x62) }
+                val mortarPaint = Paint().apply { color = Color.rgb(0xE2, 0xD8, 0xCC) }
+                canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), mortarPaint)
+                val brickH = h / 28f
+                val brickW = w / 5f
+                var row = 0
+                var y = 0f
+                while (y < h) {
+                    var x = if (row % 2 == 0) 0f else -brickW / 2
+                    while (x < w) {
+                        canvas.drawRect(x + 3f, y + 3f, x + brickW - 3f, y + brickH - 3f, brickPaint)
+                        x += brickW
+                    }
+                    y += brickH
+                    row++
+                }
+                // Leafy canopy blobs over the bricks.
+                val leafPaint = Paint().apply { color = Color.argb(140, 0x2E, 0x6B, 0x35) }
+                val lightPaint = Paint().apply { color = Color.argb(100, 0x86, 0xC0, 0x5E) }
+                var seed = 42
+                fun rand(mod: Int): Int {
+                    seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                    return seed % mod
+                }
+                repeat(110) {
+                    val r = (w * (0.02f + rand(100) / 1100f))
+                    val cx = rand(w.coerceAtLeast(1)).toFloat()
+                    val cy = rand(h.coerceAtLeast(1)).toFloat()
+                    canvas.drawCircle(cx, cy, r, if (it % 3 == 0) lightPaint else leafPaint)
+                }
+            }
+        }
+    }
+}

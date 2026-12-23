@@ -1,0 +1,80 @@
+package com.deletehorizon.homewidget.work
+
+import android.content.Context
+import android.net.Uri
+import android.provider.CalendarContract
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.Data
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.deletehorizon.homewidget.data.DeviceCalendarReader
+import java.util.concurrent.TimeUnit
+
+object WorkScheduler {
+
+    const val UNIQUE_PERIODIC = "widget-refresh-periodic"
+    const val UNIQUE_IMMEDIATE = "widget-refresh-immediate"
+    const val UNIQUE_CALENDAR = "widget-calendar-trigger"
+
+    /** Observe the whole calendar provider (with descendants), not just Instances. */
+    val CALENDAR_TRIGGER_URI: Uri = CalendarContract.CONTENT_URI
+
+    const val INPUT_MODE = "mode"
+    const val MODE_FULL = "full"
+    const val MODE_CALENDAR = "calendar"
+
+    fun schedulePeriodic(context: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setInputData(Data.Builder().putString(INPUT_MODE, MODE_FULL).build())
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniquePeriodicWork(UNIQUE_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    fun scheduleCalendarTrigger(context: Context) {
+        if (!DeviceCalendarReader.hasPermission(context)) {
+            // No observer can be registered without READ_CALENDAR; clean up any stale job.
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_CALENDAR)
+            return
+        }
+        val constraints = Constraints.Builder()
+            .addContentUriTrigger(CALENDAR_TRIGGER_URI, true)
+            .build()
+        val request = PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .setInputData(Data.Builder().putString(INPUT_MODE, MODE_CALENDAR).build())
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniquePeriodicWork(UNIQUE_CALENDAR, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    fun scheduleAll(context: Context) {
+        schedulePeriodic(context)
+        scheduleCalendarTrigger(context)
+    }
+
+    fun enqueueImmediate(context: Context) {
+        val request = OneTimeWorkRequestBuilder<RefreshWorker>()
+            .setInputData(Data.Builder().putString(INPUT_MODE, MODE_FULL).build())
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(UNIQUE_IMMEDIATE, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    fun cancelAll(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        wm.cancelUniqueWork(UNIQUE_PERIODIC)
+        wm.cancelUniqueWork(UNIQUE_IMMEDIATE)
+        wm.cancelUniqueWork(UNIQUE_CALENDAR)
+    }
+}

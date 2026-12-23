@@ -1,0 +1,151 @@
+package com.deletehorizon.homewidget.pure
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+
+enum class PmGrade { GOOD, MODERATE, BAD, VERY_BAD }
+
+data class WeatherInfo(
+    val temperatureC: Double,
+    val apparentC: Double? = null,
+    val code: Int,
+    val isDay: Boolean = true,
+    val todayMinC: Double? = null,
+    val todayMaxC: Double? = null,
+    val pm10: Int? = null,
+    val pm25: Int? = null,
+    val pm10Grade: PmGrade? = null,
+    val pm25Grade: PmGrade? = null,
+    val observedAt: Instant? = null,
+)
+
+data class ItineraryItem(
+    val id: String,
+    val tripId: String,
+    val tripTitle: String,
+    val title: String,
+    val date: LocalDate,
+    val startTime: LocalTime? = null,
+    val placeName: String? = null,
+    val url: String = "",
+)
+
+enum class BotState { WORKING, IDLE, NEEDS_ATTENTION, UNKNOWN }
+
+data class AgentBot(
+    val name: String,
+    val state: BotState,
+    val activeWorkers: Int,
+)
+
+enum class UsageStatus { OK, UNAVAILABLE }
+enum class WindowKind { SESSION, WEEKLY }
+
+data class UsageWindow(
+    val kind: WindowKind,
+    val usedPercent: Int,
+    val resetsAt: Instant? = null,
+)
+
+data class AgentUsage(
+    val provider: String,
+    val status: UsageStatus,
+    val windows: List<UsageWindow> = emptyList(),
+)
+
+data class AgentInfo(
+    val reportedAt: Instant? = null,
+    val bots: List<AgentBot> = emptyList(),
+    val usage: List<AgentUsage> = emptyList(),
+)
+
+data class Dashboard(
+    val generatedAt: Instant? = null,
+    val timezone: String? = null,
+    val weather: WeatherInfo? = null,
+    val itinerary: List<ItineraryItem> = emptyList(),
+    val agents: AgentInfo? = null,
+)
+
+/** Raw device-calendar row as read by the Android adapter. Kept Android-free for JVM tests. */
+data class DeviceEventRaw(
+    val eventId: Long,
+    val title: String,
+    val start: Instant,
+    val end: Instant,
+    val allDay: Boolean = false,
+    val calendarId: Long = 0,
+    val syncId: String? = null,
+    /** CalendarContract.Events.STATUS as a typed int (STATUS_CANCELED = 2). */
+    val status: Int? = null,
+    val selfAttendeeStatus: Int? = null,
+    val location: String? = null,
+    /** CalendarContract.Events.UID_2445, when the provider exposes it. */
+    val uid2445: String? = null,
+)
+
+enum class ScheduleSource { ITINERARY, DEVICE }
+
+data class UnifiedScheduleItem(
+    val source: ScheduleSource,
+    val title: String,
+    val place: String? = null,
+    val date: LocalDate,
+    val startTime: LocalTime? = null,
+    val startInstant: Instant? = null,
+    val endInstant: Instant? = null,
+    val allDay: Boolean = false,
+    val url: String? = null,
+    val deviceEventId: Long? = null,
+    val tripTitle: String? = null,
+    /** Last covered calendar date for all-day/untimed items (inclusive). */
+    val endDateInclusive: LocalDate? = null,
+)
+
+enum class Placement { CENTER_EMPTY, TOP, BOTTOM }
+enum class TextAlignmentSetting { LEFT, RIGHT }
+enum class TextSizeSetting { SMALL, NORMAL, LARGE }
+enum class AgentTapType { INTERNAL, APP, URL }
+
+data class WidgetPrefs(
+    val baseUrl: String = DEFAULT_BASE_URL,
+    val showDateWeather: Boolean = true,
+    val showSchedule: Boolean = true,
+    val showAgents: Boolean = true,
+    val placement: Placement = Placement.CENTER_EMPTY,
+    val alignment: TextAlignmentSetting = TextAlignmentSetting.LEFT,
+    val textSize: TextSizeSetting = TextSizeSetting.NORMAL,
+    val marginDp: Int = 20,
+    val latitude: Double = 37.5665,
+    val longitude: Double = 126.9780,
+    val locationLabel: String = "서울",
+    val selectedCalendarIds: Set<Long> = emptySet(),
+    /** False until the user has confirmed a calendar selection in settings. */
+    val calendarsConfigured: Boolean = false,
+    val agentTapType: AgentTapType = AgentTapType.INTERNAL,
+    val agentTapValue: String = "",
+) {
+    companion object {
+        const val DEFAULT_BASE_URL = ""
+    }
+}
+
+data class CityPreset(val label: String, val latitude: Double, val longitude: Double)
+
+val CITY_PRESETS: List<CityPreset> = listOf(
+    CityPreset("서울", 37.5665, 126.9780),
+    CityPreset("부산", 35.1796, 129.0756),
+    CityPreset("대구", 35.8714, 128.6014),
+    CityPreset("인천", 37.4563, 126.7052),
+    CityPreset("광주", 35.1595, 126.8526),
+    CityPreset("대전", 36.3504, 127.3845),
+    CityPreset("울산", 35.5384, 129.3114),
+    CityPreset("수원", 37.2636, 127.0286),
+    CityPreset("제주", 33.4996, 126.5312),
+)
+
+enum class FetchStatus { OK, UNAUTHORIZED, OFFLINE, NOT_CONFIGURED, UNKNOWN }
+
+/** Outcome of the last device-calendar read; FAILURE must not overwrite the good snapshot. */
+enum class CalendarLoadStatus { SUCCESS, FAILURE, NO_PERMISSION, NOT_READ }

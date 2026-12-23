@@ -1,0 +1,415 @@
+package com.deletehorizon.homewidget.ui
+
+import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.deletehorizon.homewidget.R
+import com.deletehorizon.homewidget.data.CalendarInfo
+import com.deletehorizon.homewidget.data.DashboardClient
+import com.deletehorizon.homewidget.data.DeviceCalendarReader
+import com.deletehorizon.homewidget.data.FetchResult
+import com.deletehorizon.homewidget.data.SettingsStore
+import com.deletehorizon.homewidget.data.TokenStore
+import com.deletehorizon.homewidget.pure.AgentTapType
+import com.deletehorizon.homewidget.pure.CITY_PRESETS
+import com.deletehorizon.homewidget.pure.DashboardParser
+import com.deletehorizon.homewidget.pure.Placement
+import com.deletehorizon.homewidget.pure.TextAlignmentSetting
+import com.deletehorizon.homewidget.pure.TextSizeSetting
+import com.deletehorizon.homewidget.pure.UrlPolicy
+import com.deletehorizon.homewidget.pure.WidgetPrefs
+import com.deletehorizon.homewidget.widget.WidgetUpdater
+import com.deletehorizon.homewidget.work.WorkScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+/**
+ * Settings screen. Doubles as the widget configuration activity
+ * (reconfigurable | configuration_optional) and the launcher activity.
+ * The saved token is never redisplayed; the field starts empty and only a
+ * newly typed value replaces it.
+ */
+class SettingsActivity : AppCompatActivity() {
+
+    private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var calendars: List<CalendarInfo> = emptyList()
+    private var launcherApps: List<Pair<String, String>> = emptyList() // label to package
+
+    private lateinit var inputBaseUrl: EditText
+    private lateinit var inputToken: EditText
+    private lateinit var textTokenState: TextView
+    private lateinit var textTestResult: TextView
+    private lateinit var spinnerLocation: Spinner
+    private lateinit var rowManualLocation: View
+    private lateinit var inputLat: EditText
+    private lateinit var inputLon: EditText
+    private lateinit var textCalendarState: TextView
+    private lateinit var calendarList: LinearLayout
+    private lateinit var checkDate: CheckBox
+    private lateinit var checkSchedule: CheckBox
+    private lateinit var checkAgents: CheckBox
+    private lateinit var groupPlacement: RadioGroup
+    private lateinit var groupAlignment: RadioGroup
+    private lateinit var groupTextSize: RadioGroup
+    private lateinit var textMarginLabel: TextView
+    private lateinit var seekMargin: SeekBar
+    private lateinit var groupAgentTap: RadioGroup
+    private lateinit var spinnerAgentApp: Spinner
+    private lateinit var inputAgentUrl: EditText
+    private lateinit var textSavedResult: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_settings)
+        applyEdgeToEdgeInsets(findViewById(R.id.settings_root))
+
+        appWidgetId = intent?.extras?.getInt(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID,
+        ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
+        setResult(RESULT_CANCELED)
+
+        bindViews()
+        val prefs = SettingsStore(this).load()
+        fillFrom(prefs)
+        refreshTokenState(prefs)
+        loadLauncherApps(prefs)
+        rebuildCalendarList(prefs)
+
+        spinnerLocation.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                rowManualLocation.visibility =
+                    if (position == CITY_PRESETS.size) View.VISIBLE else View.GONE
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        seekMargin.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                textMarginLabel.text = "바깥 여백 ${roundMargin(progress)}dp"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        findViewById<Button>(R.id.button_token_clear).setOnClickListener {
+            TokenStore(this).clear()
+            inputToken.text?.clear()
+            refreshTokenState(SettingsStore(this).load())
+            textTestResult.text = "저장된 토큰을 삭제했습니다."
+        }
+        findViewById<Button>(R.id.button_test).setOnClickListener { runConnectionTest() }
+        findViewById<Button>(R.id.button_calendar_permission).setOnClickListener {
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQUEST_CALENDAR)
+        }
+        findViewById<Button>(R.id.button_save).setOnClickListener { save() }
+    }
+
+    private fun bindViews() {
+        inputBaseUrl = findViewById(R.id.input_base_url)
+        inputToken = findViewById(R.id.input_token)
+        textTokenState = findViewById(R.id.text_token_state)
+        textTestResult = findViewById(R.id.text_test_result)
+        spinnerLocation = findViewById(R.id.spinner_location)
+        rowManualLocation = findViewById(R.id.row_manual_location)
+        inputLat = findViewById(R.id.input_lat)
+        inputLon = findViewById(R.id.input_lon)
+        textCalendarState = findViewById(R.id.text_calendar_state)
+        calendarList = findViewById(R.id.calendar_list)
+        checkDate = findViewById(R.id.check_date_weather)
+        checkSchedule = findViewById(R.id.check_schedule)
+        checkAgents = findViewById(R.id.check_agents)
+        groupPlacement = findViewById(R.id.group_placement)
+        groupAlignment = findViewById(R.id.group_alignment)
+        groupTextSize = findViewById(R.id.group_text_size)
+        textMarginLabel = findViewById(R.id.text_margin_label)
+        seekMargin = findViewById(R.id.seek_margin)
+        groupAgentTap = findViewById(R.id.group_agent_tap)
+        spinnerAgentApp = findViewById(R.id.spinner_agent_app)
+        inputAgentUrl = findViewById(R.id.input_agent_url)
+        textSavedResult = findViewById(R.id.text_saved_result)
+    }
+
+    private fun fillFrom(prefs: WidgetPrefs) {
+        inputBaseUrl.setText(prefs.baseUrl)
+        checkDate.isChecked = prefs.showDateWeather
+        checkSchedule.isChecked = prefs.showSchedule
+        checkAgents.isChecked = prefs.showAgents
+        findViewById<RadioButton>(
+            when (prefs.placement) {
+                Placement.CENTER_EMPTY -> R.id.radio_placement_center
+                Placement.TOP -> R.id.radio_placement_top
+                Placement.BOTTOM -> R.id.radio_placement_bottom
+            }
+        ).isChecked = true
+        findViewById<RadioButton>(
+            when (prefs.alignment) {
+                TextAlignmentSetting.LEFT -> R.id.radio_align_left
+                TextAlignmentSetting.RIGHT -> R.id.radio_align_right
+            }
+        ).isChecked = true
+        findViewById<RadioButton>(
+            when (prefs.textSize) {
+                TextSizeSetting.SMALL -> R.id.radio_text_small
+                TextSizeSetting.NORMAL -> R.id.radio_text_normal
+                TextSizeSetting.LARGE -> R.id.radio_text_large
+            }
+        ).isChecked = true
+        seekMargin.progress = prefs.marginDp
+        textMarginLabel.text = "바깥 여백 ${roundMargin(prefs.marginDp)}dp"
+        findViewById<RadioButton>(
+            when (prefs.agentTapType) {
+                AgentTapType.INTERNAL -> R.id.radio_agent_internal
+                AgentTapType.APP -> R.id.radio_agent_app
+                AgentTapType.URL -> R.id.radio_agent_url
+            }
+        ).isChecked = true
+        inputAgentUrl.setText(prefs.agentTapValue.takeIf { prefs.agentTapType == AgentTapType.URL } ?: "")
+
+        val labels = CITY_PRESETS.map { it.label } + "직접 입력"
+        spinnerLocation.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        val presetIndex = CITY_PRESETS.indexOfFirst {
+            kotlin.math.abs(it.latitude - prefs.latitude) < 0.0001 &&
+                kotlin.math.abs(it.longitude - prefs.longitude) < 0.0001
+        }
+        spinnerLocation.setSelection(if (presetIndex >= 0) presetIndex else CITY_PRESETS.size)
+        inputLat.setText(String.format(Locale.US, "%.4f", prefs.latitude))
+        inputLon.setText(String.format(Locale.US, "%.4f", prefs.longitude))
+        rowManualLocation.visibility =
+            if (presetIndex >= 0) View.GONE else View.VISIBLE
+    }
+
+    private fun refreshTokenState(prefs: WidgetPrefs) {
+        val has = TokenStore(this).hasToken()
+        textTokenState.text = if (has) "토큰 저장됨 (새 토큰을 입력하면 교체됩니다)" else "토큰 없음"
+        @Suppress("UNUSED_VARIABLE") val unused = prefs
+    }
+
+    private fun loadLauncherApps(prefs: WidgetPrefs) {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = try {
+            packageManager.queryIntentActivities(intent, 0)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val byPackage = LinkedHashMap<String, String>()
+        for (info in resolved) {
+            val pkg = info.activityInfo.packageName
+            if (pkg == packageName) continue
+            val label = info.loadLabel(packageManager).toString().ifBlank { pkg }
+            byPackage.putIfAbsent(pkg, label)
+        }
+        launcherApps = byPackage.entries.map { it.value to it.key }.sortedBy { it.first }
+        val labels = launcherApps.map { it.first }.ifEmpty { listOf("선택할 수 있는 앱 없음") }
+        spinnerAgentApp.adapter =
+            ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        val idx = launcherApps.indexOfFirst { it.second == prefs.agentTapValue }
+        if (idx >= 0) spinnerAgentApp.setSelection(idx)
+    }
+
+    private fun rebuildCalendarList(prefs: WidgetPrefs) {
+        calendarList.removeAllViews()
+        if (!DeviceCalendarReader.hasPermission(this)) {
+            calendars = emptyList()
+            textCalendarState.text = "캘린더 권한이 없습니다. 권한을 요청한 뒤 캘린더를 선택할 수 있습니다."
+            return
+        }
+        calendars = DeviceCalendarReader.listCalendars(this)
+        if (calendars.isEmpty()) {
+            textCalendarState.text = "선택할 수 있는 캘린더가 없습니다."
+            return
+        }
+        textCalendarState.text =
+            "위젯에 표시할 캘린더를 선택하세요. '여행 일정' 캘린더는 서버 피드와 중복되어 기본 선택에서 제외했습니다."
+        val selected = if (prefs.calendarsConfigured) prefs.selectedCalendarIds
+        else DeviceCalendarReader.defaultCalendarIds(calendars)
+        for (cal in calendars) {
+            val cb = CheckBox(this).apply {
+                text = cal.name.ifBlank { "캘린더 ${cal.id}" }
+                tag = cal.id
+                isChecked = cal.id in selected
+            }
+            calendarList.addView(cb)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CALENDAR) {
+            rebuildCalendarList(SettingsStore(this).load())
+        }
+    }
+
+    private fun currentLocation(): Pair<Double, Double>? {
+        val pos = spinnerLocation.selectedItemPosition
+        if (pos in CITY_PRESETS.indices) {
+            val c = CITY_PRESETS[pos]
+            return c.latitude to c.longitude
+        }
+        val lat = inputLat.text?.toString()?.toDoubleOrNull() ?: return null
+        val lon = inputLon.text?.toString()?.toDoubleOrNull() ?: return null
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+        return lat to lon
+    }
+
+    private fun runConnectionTest() {
+        val rawBase = inputBaseUrl.text?.toString()
+        val baseMessage = UrlPolicy.baseUrlMessageForTest(rawBase)
+        if (baseMessage != null) {
+            textTestResult.text = baseMessage
+            return
+        }
+        val base = UrlPolicy.normalizeBaseUrl(rawBase)
+        if (base == null) {
+            textTestResult.text = UrlPolicy.INVALID_BASE_URL_MESSAGE
+            return
+        }
+        val loc = currentLocation()
+        if (loc == null) {
+            textTestResult.text = "위도와 경도를 확인해 주세요."
+            return
+        }
+        val typedToken = inputToken.text?.toString()?.trim().orEmpty()
+        val token = typedToken.ifEmpty { TokenStore(this).load() }
+        if (token.isNullOrBlank()) {
+            textTestResult.text = "토큰을 입력해 주세요."
+            return
+        }
+        textTestResult.text = "연결 중…"
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                DashboardClient.fetch(base, token, loc.first, loc.second)
+            }
+            textTestResult.text = when (result) {
+                is FetchResult.Success -> {
+                    val parsed = DashboardParser.parse(result.json)
+                    if (parsed != null) "연결 성공" else "연결 성공 · 응답 형식을 확인할 수 없습니다"
+                }
+                FetchResult.Unauthorized -> "토큰 확인 필요 (401)"
+                FetchResult.NotConfigured -> "서버 주소 또는 토큰을 확인해 주세요"
+                is FetchResult.HttpError -> "서버 오류 (HTTP ${result.code})"
+                is FetchResult.NetworkError -> "네트워크에 연결할 수 없습니다"
+            }
+        }
+    }
+
+    private fun save() {
+        val rawBase = inputBaseUrl.text?.toString()
+        val typedTokenForSave = inputToken.text?.toString()?.trim().orEmpty()
+        val hasEffectiveToken = typedTokenForSave.isNotEmpty() ||
+            !TokenStore(this).load().isNullOrBlank()
+        val baseMessage = UrlPolicy.baseUrlMessageForSave(rawBase, hasEffectiveToken)
+        if (baseMessage != null) {
+            textSavedResult.text = baseMessage
+            return
+        }
+        // Only reachable with an empty address when there is no token at all
+        // (calendar-only use); a usable https address normalizes as usual.
+        val base = UrlPolicy.normalizeBaseUrl(rawBase) ?: ""
+        val loc = currentLocation()
+        if (loc == null) {
+            textSavedResult.text = "위도와 경도를 확인해 주세요."
+            return
+        }
+        val agentTapType = when (groupAgentTap.checkedRadioButtonId) {
+            R.id.radio_agent_app -> AgentTapType.APP
+            R.id.radio_agent_url -> AgentTapType.URL
+            else -> AgentTapType.INTERNAL
+        }
+        val agentTapValue = when (agentTapType) {
+            AgentTapType.INTERNAL -> ""
+            AgentTapType.APP -> launcherApps.getOrNull(spinnerAgentApp.selectedItemPosition)?.second ?: ""
+            AgentTapType.URL -> {
+                val url = inputAgentUrl.text?.toString()?.trim().orEmpty()
+                if (!UrlPolicy.isHttpsUrl(url)) {
+                    textSavedResult.text = "에이전트 웹 주소는 https 주소여야 합니다."
+                    return
+                }
+                url
+            }
+        }
+        if (typedTokenForSave.isNotEmpty()) TokenStore(this).save(typedTokenForSave)
+
+        val checkedCalendarIds = mutableSetOf<Long>()
+        var sawCalendar = false
+        for (i in 0 until calendarList.childCount) {
+            val child = calendarList.getChildAt(i) as? CheckBox ?: continue
+            sawCalendar = true
+            if (child.isChecked) (child.tag as? Long)?.let { checkedCalendarIds += it }
+        }
+        val previous = SettingsStore(this).load()
+        val locationLabel = if (spinnerLocation.selectedItemPosition in CITY_PRESETS.indices) {
+            CITY_PRESETS[spinnerLocation.selectedItemPosition].label
+        } else "직접 입력"
+        val prefs = previous.copy(
+            baseUrl = base,
+            showDateWeather = checkDate.isChecked,
+            showSchedule = checkSchedule.isChecked,
+            showAgents = checkAgents.isChecked,
+            placement = when (groupPlacement.checkedRadioButtonId) {
+                R.id.radio_placement_top -> Placement.TOP
+                R.id.radio_placement_bottom -> Placement.BOTTOM
+                else -> Placement.CENTER_EMPTY
+            },
+            alignment = if (groupAlignment.checkedRadioButtonId == R.id.radio_align_right) {
+                TextAlignmentSetting.RIGHT
+            } else TextAlignmentSetting.LEFT,
+            textSize = when (groupTextSize.checkedRadioButtonId) {
+                R.id.radio_text_small -> TextSizeSetting.SMALL
+                R.id.radio_text_large -> TextSizeSetting.LARGE
+                else -> TextSizeSetting.NORMAL
+            },
+            marginDp = roundMargin(seekMargin.progress),
+            latitude = loc.first,
+            longitude = loc.second,
+            locationLabel = locationLabel,
+            selectedCalendarIds = if (sawCalendar) checkedCalendarIds else previous.selectedCalendarIds,
+            calendarsConfigured = previous.calendarsConfigured || sawCalendar,
+            agentTapType = agentTapType,
+            agentTapValue = agentTapValue,
+        )
+        SettingsStore(this).save(prefs)
+        inputToken.text?.clear()
+        refreshTokenState(prefs)
+        WidgetUpdater.updateAll(this)
+        WorkScheduler.scheduleAll(this)
+        WorkScheduler.enqueueImmediate(this)
+
+        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            setResult(RESULT_OK, result)
+            finish()
+        } else {
+            textSavedResult.text = "저장됨"
+            Toast.makeText(this, "저장됨", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun roundMargin(progress: Int): Int = (progress / 4) * 4
+
+    companion object {
+        private const val REQUEST_CALENDAR = 42
+    }
+}

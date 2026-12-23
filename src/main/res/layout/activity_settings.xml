@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/settings_root"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="홈 대시보드 설정"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="날씨 데이터: Open-Meteo"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="서버 주소"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/input_base_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://home-lab.example.com"
+            android:inputType="textUri" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="토큰 (READ)"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/input_token"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="저장된 토큰은 표시되지 않습니다"
+            android:inputType="textPassword" />
+
+        <TextView
+            android:id="@+id/text_token_state"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            tools:text="토큰 저장됨" />
+
+        <Button
+            android:id="@+id/button_token_clear"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="저장된 토큰 삭제" />
+
+        <Button
+            android:id="@+id/button_test"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="연결 테스트" />
+
+        <TextView
+            android:id="@+id/text_test_result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="위치"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spinner_location"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <LinearLayout
+            android:id="@+id/row_manual_location"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/input_lat"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="위도"
+                android:inputType="numberDecimal|numberSigned" />
+
+            <EditText
+                android:id="@+id/input_lon"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:hint="경도"
+                android:inputType="numberDecimal|numberSigned" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="캘린더"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/button_calendar_permission"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="캘린더 권한 요청" />
+
+        <TextView
+            android:id="@+id/text_calendar_state"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" />
+
+        <LinearLayout
+            android:id="@+id/calendar_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="섹션 표시"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <CheckBox
+            android:id="@+id/check_date_weather"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="날짜와 날씨" />
+
+        <CheckBox
+            android:id="@+id/check_schedule"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="일정" />
+
+        <CheckBox
+            android:id="@+id/check_agents"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="에이전트" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="콘텐츠 배치"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/group_placement"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/radio_placement_center"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="가운데 비움" />
+
+            <RadioButton
+                android:id="@+id/radio_placement_top"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="위쪽 모음" />
+
+            <RadioButton
+                android:id="@+id/radio_placement_bottom"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="아래쪽 모음" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="텍스트 정렬"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/group_alignment"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/radio_align_left"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="왼쪽" />
+
+            <RadioButton
+                android:id="@+id/radio_align_right"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="오른쪽" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="텍스트 크기"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/group_text_size"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/radio_text_small"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="작게" />
+
+            <RadioButton
+                android:id="@+id/radio_text_normal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="보통" />
+
+            <RadioButton
+                android:id="@+id/radio_text_large"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="크게" />
+        </RadioGroup>
+
+        <TextView
+            android:id="@+id/text_margin_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="바깥 여백"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <SeekBar
+            android:id="@+id/seek_margin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="32" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="에이전트 섹션을 눌렀을 때"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/group_agent_tap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/radio_agent_internal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="에이전트 상세 화면" />
+
+            <RadioButton
+                android:id="@+id/radio_agent_app"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="앱 열기" />
+
+            <RadioButton
+                android:id="@+id/radio_agent_url"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="웹 주소 열기" />
+        </RadioGroup>
+
+        <Spinner
+            android:id="@+id/spinner_agent_app"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <EditText
+            android:id="@+id/input_agent_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://…"
+            android:inputType="textUri" />
+
+        <Button
+            android:id="@+id/button_save"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:text="저장" />
+
+        <TextView
+            android:id="@+id/text_saved_result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" />
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,860 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fully transparent widget layout: no view sets a background.
+     Each text is stacked over a dark duplicate (offset 2dp) for readability. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/spacer_top"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:id="@+id/section_date_weather"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextClock
+                    android:id="@+id/text_clock_shadow"
+                    style="@style/WidgetDate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"                    android:layout_marginStart="2dp"
+                    android:layout_marginTop="2dp"
+                    android:importantForAccessibility="no"
+                    android:textColor="#E6000000"
+
+                    android:ellipsize="end"
+                    android:format12Hour="M월 d일 E요일"
+                    android:format24Hour="M월 d일 E요일"
+                    android:maxLines="1"
+                    android:timeZone="Asia/Seoul" />
+
+                <TextClock
+                    android:id="@+id/text_clock"
+                    style="@style/WidgetDate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:format12Hour="M월 d일 E요일"
+                    android:format24Hour="M월 d일 E요일"
+                    android:maxLines="1"
+                    android:timeZone="Asia/Seoul" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:id="@+id/text_banner_shadow"
+                    style="@style/WidgetSmall"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginTop="2dp"
+                    android:importantForAccessibility="no"
+                    android:textColor="#E6000000"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/text_banner"
+                    style="@style/WidgetSmall"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/row_weather"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/image_weather"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="@string/weather_icon_desc"
+                    android:src="@drawable/ic_weather_clear" />
+
+                <FrameLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp">
+
+                    <TextView
+                        android:id="@+id/text_weather_main_shadow"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_weather_main"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp">
+
+                    <TextView
+                        android:id="@+id/text_attribution_shadow"
+                        style="@style/WidgetSmall"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_attribution"
+                        style="@style/WidgetSmall"
+                        android:text="@string/attribution_open_meteo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/spacer_weather"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/section_schedule"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/row_schedule_1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/row_schedule_time_1"
+                    android:layout_width="54dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp">
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_1_shadow"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_1"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/text_schedule_1_shadow"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_1"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                    <TextView
+                        android:id="@+id/text_schedule_1_header_shadow"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_1_header"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/row_schedule_2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/row_schedule_time_2"
+                    android:layout_width="54dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp">
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_2_shadow"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_2"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/text_schedule_2_shadow"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_2"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                    <TextView
+                        android:id="@+id/text_schedule_2_header_shadow"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_2_header"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/row_schedule_3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/row_schedule_time_3"
+                    android:layout_width="54dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp">
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_3_shadow"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_3"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/text_schedule_3_shadow"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_3"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                    <TextView
+                        android:id="@+id/text_schedule_3_header_shadow"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_3_header"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/row_schedule_4"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/row_schedule_time_4"
+                    android:layout_width="54dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp">
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_4_shadow"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_4"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/text_schedule_4_shadow"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_4"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                    <TextView
+                        android:id="@+id/text_schedule_4_header_shadow"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_4_header"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/row_schedule_5"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/row_schedule_time_5"
+                    android:layout_width="54dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp">
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_5_shadow"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_5"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/text_schedule_5_shadow"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_5"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                    <TextView
+                        android:id="@+id/text_schedule_5_header_shadow"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_5_header"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/row_schedule_6"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/row_schedule_time_6"
+                    android:layout_width="54dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp">
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_6_shadow"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_6"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/text_schedule_6_shadow"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_6"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                    <TextView
+                        android:id="@+id/text_schedule_6_header_shadow"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_6_header"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/row_schedule_7"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/row_schedule_time_7"
+                    android:layout_width="54dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp">
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_7_shadow"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_time_7"
+                        style="@style/WidgetScheduleTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/text_schedule_7_shadow"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_7"
+                        style="@style/WidgetBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                    <TextView
+                        android:id="@+id/text_schedule_7_header_shadow"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_schedule_7_header"
+                        style="@style/WidgetDayHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:id="@+id/text_schedule_empty_shadow"
+                    style="@style/WidgetBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginTop="2dp"
+                    android:importantForAccessibility="no"
+                    android:textColor="#E6000000"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/text_schedule_empty"
+                    style="@style/WidgetBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/spacer_mid"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:id="@+id/section_agents"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:id="@+id/text_agent_1_shadow"
+                    style="@style/WidgetSmall"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginTop="2dp"
+                    android:importantForAccessibility="no"
+                    android:textColor="#E6000000"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/text_agent_1"
+                    style="@style/WidgetSmall"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:id="@+id/text_agents_empty_shadow"
+                    style="@style/WidgetSmall"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginTop="2dp"
+                    android:importantForAccessibility="no"
+                    android:textColor="#E6000000"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/text_agents_empty"
+                    style="@style/WidgetSmall"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/row_usage_line"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/text_usage_1_shadow"
+                        style="@style/WidgetSmall"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:layout_marginTop="2dp"
+                        android:importantForAccessibility="no"
+                        android:textColor="#E6000000"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/text_usage_1"
+                        style="@style/WidgetSmall"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1" />
+                </FrameLayout>
+
+                <ImageView
+                    android:id="@+id/button_refresh"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/refresh_desc"
+                    android:src="@drawable/ic_refresh" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/spacer_bottom"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+</LinearLayout>

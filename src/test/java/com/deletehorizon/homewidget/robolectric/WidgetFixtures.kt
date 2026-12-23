@@ -1,0 +1,131 @@
+package com.deletehorizon.homewidget.robolectric
+
+import com.deletehorizon.homewidget.pure.AgentBot
+import com.deletehorizon.homewidget.pure.AgentInfo
+import com.deletehorizon.homewidget.pure.AgentUsage
+import com.deletehorizon.homewidget.pure.BotState
+import com.deletehorizon.homewidget.pure.Dashboard
+import com.deletehorizon.homewidget.pure.DeviceEventRaw
+import com.deletehorizon.homewidget.pure.FetchStatus
+import com.deletehorizon.homewidget.pure.ItineraryItem
+import com.deletehorizon.homewidget.pure.KST
+import com.deletehorizon.homewidget.pure.Placement
+import com.deletehorizon.homewidget.pure.UsageStatus
+import com.deletehorizon.homewidget.pure.UsageWindow
+import com.deletehorizon.homewidget.pure.WeatherInfo
+import com.deletehorizon.homewidget.pure.WindowKind
+import com.deletehorizon.homewidget.pure.WidgetPrefs
+import com.deletehorizon.homewidget.widget.RenderModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+
+object WidgetFixtures {
+
+    val NOW: Instant = Instant.parse("2026-12-23T01:00:00Z") // Wed 10:00 KST
+    val TODAY: LocalDate = LocalDate.of(2026, 12, 23)
+
+    private fun kstInstant(date: LocalDate, time: LocalTime): Instant =
+        date.atTime(time).atZone(KST).toInstant()
+
+    fun model(
+        placement: Placement = Placement.CENTER_EMPTY,
+        marginDp: Int = 0,
+        status: FetchStatus = FetchStatus.OK,
+        textSize: com.deletehorizon.homewidget.pure.TextSizeSetting =
+            com.deletehorizon.homewidget.pure.TextSizeSetting.NORMAL,
+    ): RenderModel {
+        val weather = WeatherInfo(
+            temperatureC = 12.4,
+            apparentC = 11.1,
+            code = 61,
+            isDay = true,
+            todayMinC = 8.0,
+            todayMaxC = 15.0,
+            pm10 = 35,
+            pm25 = 18,
+            pm10Grade = com.deletehorizon.homewidget.pure.PmGrade.MODERATE,
+            pm25Grade = com.deletehorizon.homewidget.pure.PmGrade.MODERATE,
+            observedAt = NOW,
+        )
+        val itinerary = listOf(
+            ItineraryItem(
+                "it1", "t1", "겨울 여행", "호텔 체크인", TODAY, LocalTime.of(15, 0),
+                "서울 호텔", "https://home-lab.example.com/trips/t1/itinerary/it1",
+            ),
+            ItineraryItem(
+                "it2", "t1", "겨울 여행", "박물관 관람", TODAY.plusDays(1), LocalTime.of(11, 0),
+                "국립박물관", "https://home-lab.example.com/trips/t1/itinerary/it2",
+            ),
+            ItineraryItem(
+                "it3", "t1", "겨울 여행", "자유 일정", TODAY.plusDays(3), null,
+                null, "https://home-lab.example.com/trips/t1/itinerary/it3",
+            ),
+        )
+        // One finished (07:00-08:00), one ongoing (09:00-12:00), and the itinerary
+        // 호텔 체크인 (15:00) is the next item. NOW is 10:00 KST.
+        val devices = listOf(
+            DeviceEventRaw(
+                100, "아침 운동",
+                kstInstant(TODAY, LocalTime.of(7, 0)),
+                kstInstant(TODAY, LocalTime.of(8, 0)),
+                false, 7, null, 1, 1, null,
+            ),
+            DeviceEventRaw(
+                101, "팀 회의",
+                kstInstant(TODAY, LocalTime.of(9, 0)),
+                kstInstant(TODAY, LocalTime.of(12, 0)),
+                false, 7, null, 1, 1, "회의실",
+            ),
+            DeviceEventRaw(
+                102, "호텔 체크인 (구독)",
+                kstInstant(TODAY, LocalTime.of(15, 0)),
+                kstInstant(TODAY, LocalTime.of(16, 0)),
+                false, 8, "itinerary-it1@home-lab", 1, 1, null,
+            ),
+            DeviceEventRaw(
+                103, "병원 약속",
+                kstInstant(TODAY.plusDays(1), LocalTime.of(9, 0)),
+                kstInstant(TODAY.plusDays(1), LocalTime.of(10, 0)),
+                false, 7, null, 1, 1, null,
+            ),
+        )
+        val agents = AgentInfo(
+            reportedAt = NOW.minusSeconds(5 * 60),
+            bots = listOf(
+                AgentBot("집사", BotState.WORKING, 2),
+                AgentBot("사서", BotState.IDLE, 0),
+            ),
+            usage = listOf(
+                AgentUsage(
+                    "claude", UsageStatus.OK,
+                    listOf(
+                        UsageWindow(WindowKind.SESSION, 16, NOW.plusSeconds(3600)),
+                        UsageWindow(WindowKind.WEEKLY, 10, null),
+                    ),
+                ),
+                AgentUsage(
+                    "antigravity", UsageStatus.OK,
+                    listOf(UsageWindow(WindowKind.SESSION, 50, null)),
+                ),
+            ),
+        )
+        return RenderModel(
+            prefs = WidgetPrefs(
+                baseUrl = "https://home-lab.example.com",
+                placement = placement, marginDp = marginDp, textSize = textSize,
+            ),
+            status = status,
+            fetchedAt = NOW.minusSeconds(5 * 60),
+            dashboard = Dashboard(
+                generatedAt = NOW,
+                timezone = "Asia/Seoul",
+                weather = weather,
+                itinerary = itinerary,
+                agents = agents,
+            ),
+            deviceEvents = devices,
+            now = NOW,
+        )
+    }
+}
