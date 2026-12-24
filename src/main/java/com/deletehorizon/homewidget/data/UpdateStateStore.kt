@@ -46,6 +46,15 @@ class UpdateStateStore(context: Context) {
         get() = prefs.getBoolean(KEY_MANUAL_CHECK_FAILED, false)
         set(value) = prefs.edit().putBoolean(KEY_MANUAL_CHECK_FAILED, value).apply()
 
+    /**
+     * True after a check completed successfully (up-to-date or update
+     * available). Background failures only bump [lastCheckedAtMillis] and
+     * must not make the UI claim the app is up to date.
+     */
+    var hasCheckedSuccessfully: Boolean
+        get() = prefs.getBoolean(KEY_HAS_CHECKED_OK, false)
+        set(value) = prefs.edit().putBoolean(KEY_HAS_CHECKED_OK, value).apply()
+
     /** PackageInstaller session awaiting the user's confirm action, or -1. */
     var pendingSessionId: Int
         get() = prefs.getInt(KEY_PENDING_SESSION_ID, -1)
@@ -68,6 +77,7 @@ class UpdateStateStore(context: Context) {
             .putString(KEY_AVAILABLE_DIGEST, candidate.apkAsset.digestHex)
             .putLong(KEY_LAST_CHECKED_AT, checkedAtMillis)
             .putBoolean(KEY_MANUAL_CHECK_FAILED, false)
+            .putBoolean(KEY_HAS_CHECKED_OK, true)
             .apply()
     }
 
@@ -108,6 +118,7 @@ class UpdateStateStore(context: Context) {
             .remove(KEY_AVAILABLE_DIGEST)
             .putLong(KEY_LAST_CHECKED_AT, checkedAtMillis)
             .putBoolean(KEY_MANUAL_CHECK_FAILED, false)
+            .putBoolean(KEY_HAS_CHECKED_OK, true)
             .apply()
     }
 
@@ -146,6 +157,7 @@ class UpdateStateStore(context: Context) {
         private const val KEY_NOTIFIED_VERSION = "notified_version"
         private const val KEY_LAST_CHECKED_AT = "last_checked_at"
         private const val KEY_MANUAL_CHECK_FAILED = "last_manual_check_failed"
+        private const val KEY_HAS_CHECKED_OK = "has_checked_successfully"
         private const val KEY_PENDING_SESSION_ID = "pending_session_id"
         private const val KEY_PENDING_CONFIRM = "pending_confirm_available"
         private const val KEY_INSTALL_MESSAGE = "install_message"

@@ -357,7 +357,7 @@ class SettingsActivity : AppCompatActivity() {
         textUpdateState.text = UpdateStateText.resolve(
             availableVersion = available,
             manualCheckFailed = store.lastManualCheckFailed,
-            hasCheckedSuccessfully = store.lastCheckedAtMillis > 0,
+            hasCheckedSuccessfully = store.hasCheckedSuccessfully,
         )
         buttonInstallUpdate.visibility =
             if (available != null && !updateInProgress) View.VISIBLE else View.GONE

@@ -185,6 +185,29 @@ class AppUpdateTest {
         assertEquals("1.2.0", store.availableVersion)
     }
 
+    @Test
+    fun backgroundFailureDoesNotClaimUpToDate() {
+        val store = UpdateStateStore(context)
+        assertFalse(store.hasCheckedSuccessfully)
+        // The worker's failure path only bumps the check timestamp...
+        store.lastCheckedAtMillis = System.currentTimeMillis()
+        // ...which must not flip the section to "up to date".
+        assertFalse(store.hasCheckedSuccessfully)
+        assertEquals(
+            "아직 확인하지 않았습니다",
+            com.deletehorizon.homewidget.pure.UpdateStateText.resolve(
+                availableVersion = null,
+                manualCheckFailed = store.lastManualCheckFailed,
+                hasCheckedSuccessfully = store.hasCheckedSuccessfully,
+            ),
+        )
+        store.markCheckedUpToDate(1000L)
+        assertTrue(store.hasCheckedSuccessfully)
+        store.markManualCheckFailed(2000L)
+        assertTrue(store.lastManualCheckFailed)
+        assertTrue(store.hasCheckedSuccessfully)
+    }
+
     // ---- Settings section ---------------------------------------------------
 
     @Test
