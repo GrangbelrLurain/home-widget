@@ -160,6 +160,90 @@ class GithubReleaseParserTest {
     }
 
     @Test
+    fun parsesRealApiShapeWithUploaderAndUnknownFields() {
+        // Fictitious v1.2.0 in the exact shape the GitHub API returns:
+        // uploaded state, sha256 digest, content_type, size, an uploader
+        // object, and extra fields this client does not know about.
+        val json = """
+        {
+          "url": "https://api.github.com/repos/GrangbelrLurain/home-widget/releases/210000001",
+          "assets_url": "https://api.github.com/repos/GrangbelrLurain/home-widget/releases/210000001/assets",
+          "upload_url": "https://uploads.github.com/repos/GrangbelrLurain/home-widget/releases/210000001/assets{?name,label}",
+          "html_url": "https://github.com/GrangbelrLurain/home-widget/releases/tag/v1.2.0",
+          "id": 210000001,
+          "author": {"login": "someone", "id": 4242, "type": "User",
+                     "avatar_url": "https://avatars.githubusercontent.com/u/4242?v=4"},
+          "node_id": "RE_kwDOExampleNode",
+          "tag_name": "v1.2.0",
+          "target_commitish": "main",
+          "name": "1.2.0",
+          "draft": false,
+          "prerelease": false,
+          "created_at": "2026-12-21T09:00:00Z",
+          "published_at": "2026-12-21T09:05:00Z",
+          "assets": [
+            {
+              "url": "https://api.github.com/repos/GrangbelrLurain/home-widget/releases/assets/310000001",
+              "id": 310000001,
+              "node_id": "RA_kwDOExampleAsset",
+              "name": "home-widget-1.2.0.apk",
+              "label": "",
+              "uploader": {"login": "someone", "id": 4242,
+                           "avatar_url": "https://avatars.githubusercontent.com/u/4242?v=4",
+                           "type": "User"},
+              "content_type": "application/vnd.android.package-archive",
+              "state": "uploaded",
+              "size": 2876543,
+              "digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+              "download_count": 17,
+              "created_at": "2026-12-21T09:04:12Z",
+              "updated_at": "2026-12-21T09:04:15Z",
+              "browser_download_url": "https://github.com/GrangbelrLurain/home-widget/releases/download/v1.2.0/home-widget-1.2.0.apk",
+              "some_future_field": {"nested": [1, 2, 3]}
+            },
+            {
+              "url": "https://api.github.com/repos/GrangbelrLurain/home-widget/releases/assets/310000002",
+              "id": 310000002,
+              "node_id": "RA_kwDOExampleAsset2",
+              "name": "home-widget-1.2.0.apk.sha256",
+              "label": "",
+              "uploader": {"login": "someone", "id": 4242, "type": "User"},
+              "content_type": "text/plain; charset=utf-8",
+              "state": "uploaded",
+              "size": 86,
+              "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "download_count": 17,
+              "created_at": "2026-12-21T09:04:16Z",
+              "updated_at": "2026-12-21T09:04:16Z",
+              "browser_download_url": "https://github.com/GrangbelrLurain/home-widget/releases/download/v1.2.0/home-widget-1.2.0.apk.sha256"
+            }
+          ],
+          "tarball_url": "https://api.github.com/repos/GrangbelrLurain/home-widget/releases/210000001/tarball/v1.2.0",
+          "zipball_url": "https://api.github.com/repos/GrangbelrLurain/home-widget/releases/210000001/zipball/v1.2.0",
+          "body": "릴리스 메모",
+          "reactions": {"url": "https://api.github.com/x", "total_count": 3}
+        }
+        """.trimIndent()
+        val parsed = GithubReleaseParser.parse(json)
+        assertTrue(parsed != null)
+        parsed!!
+        assertEquals("1.2.0", parsed.version)
+        assertEquals("v1.2.0", parsed.tagName)
+        assertEquals(
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            parsed.apkAsset.digestHex,
+        )
+        assertEquals(
+            "https://github.com/GrangbelrLurain/home-widget/releases/download/v1.2.0/home-widget-1.2.0.apk",
+            parsed.apkAsset.browserDownloadUrl,
+        )
+        assertEquals(
+            "https://github.com/GrangbelrLurain/home-widget/releases/download/v1.2.0/home-widget-1.2.0.apk.sha256",
+            parsed.checksumAsset.browserDownloadUrl,
+        )
+    }
+
+    @Test
     fun configUrlsMatchExpectedReleaseLayout() {
         assertEquals(
             "https://api.github.com/repos/GrangbelrLurain/home-widget/releases/latest",

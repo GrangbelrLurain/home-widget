@@ -5,7 +5,10 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.res.Configuration as AndroidConfiguration
+import android.os.Looper
 import android.view.View
+import android.widget.ScrollView
 import android.widget.Button
 import android.widget.Switch
 import android.widget.TextView
@@ -160,6 +163,39 @@ class AppUpdateTest {
         assertEquals(WorkInfo.State.ENQUEUED, infos.single().state)
     }
 
+    @Test
+    fun myPackageReplacedClearsInstallTracesLeftoverAndNotification() {
+        val store = UpdateStateStore(context)
+        store.saveAvailable(candidate("1.1.0"), 123L)
+        store.installMessage = "설치 확인을 기다리는 중입니다."
+        store.pendingSessionId = 77
+        store.pendingConfirmAvailable = true
+        val leftover = java.io.File(context.cacheDir, "app-update-download.tmp")
+        leftover.writeText("partial")
+        val keep = java.io.File(context.cacheDir, "keep.txt")
+        keep.writeText("keep")
+
+        shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(UpdateNotifier.notifyIfNewVersion(context, "1.1.0"))
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+            as android.app.NotificationManager
+        assertEquals(
+            UpdateNotifier.NOTIFICATION_ID,
+            shadowOf(manager).getNotification(UpdateNotifier.NOTIFICATION_ID)?.let { UpdateNotifier.NOTIFICATION_ID },
+        )
+
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+
+        assertNull(store.availableVersion)
+        assertNull(store.installMessage)
+        assertEquals(-1, store.pendingSessionId)
+        assertFalse(store.pendingConfirmAvailable)
+        assertNull(InstallStatusReceiver.pendingConfirmIntent)
+        assertFalse("leftover gone", leftover.exists())
+        assertTrue("unrelated file kept", keep.exists())
+        assertNull(shadowOf(manager).getNotification(UpdateNotifier.NOTIFICATION_ID))
+    }
+
     // ---- Update state store -------------------------------------------------
 
     @Test
@@ -292,6 +328,95 @@ class AppUpdateTest {
         )
     }
 
+    // ---- Live refresh of the resumed settings screen ---------------------------
+
+    @Test
+    fun resumedSettingsRefreshesWhenUpdateStateChanges() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        val message = activity.findViewById<TextView>(R.id.text_update_message)
+        assertEquals("", message.text.toString())
+
+        // A state change (e.g. broadcast-driven) re-renders without onResume.
+        UpdateStateStore(context).installMessage = "설치가 취소되었습니다."
+        assertEquals("설치가 취소되었습니다.", message.text.toString())
+
+        // After onPause the listener is gone: no more live refresh.
+        controller.pause()
+        UpdateStateStore(context).installMessage = "저장 공간이 부족합니다."
+        assertEquals("설치가 취소되었습니다.", message.text.toString())
+
+        controller.resume()
+        assertEquals("저장 공간이 부족합니다.", message.text.toString())
+    }
+
+    @Test
+    fun installFailureBroadcastRefreshesResumedSettings() {
+        val store = UpdateStateStore(context)
+        store.pendingSessionId = 77
+        val activity = launch()
+        val message = activity.findViewById<TextView>(R.id.text_update_message)
+        InstallStatusReceiver().onReceive(
+            context,
+            statusIntent(77, PackageInstaller.STATUS_FAILURE_ABORTED),
+        )
+        assertEquals("설치가 취소되었습니다.", message.text.toString())
+    }
+
+    @Test
+    fun newIntentWithUpdateExtraScrollsToUpdateSection() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume().visible()
+        val activity = controller.get()
+        val scroll = activity.findViewById<ScrollView>(R.id.settings_scroll)
+        val section = activity.findViewById<View>(R.id.section_app_update)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("section top=${section.top}", section.top > 0)
+        assertEquals(0, scroll.scrollY)
+
+        controller.newIntent(
+            Intent(activity, SettingsActivity::class.java)
+                .putExtra(UpdateNotifier.EXTRA_OPEN_UPDATE_SECTION, true),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(section.top, scroll.scrollY)
+    }
+
+    @Test
+    fun foldConfigurationChangeDoesNotRecreateActivity() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume().visible()
+        val activity = controller.get()
+        val switch = activity.findViewById<Switch>(R.id.switch_auto_update)
+        switch.performClick()
+        assertFalse(switch.isChecked)
+
+        val config = AndroidConfiguration(activity.resources.configuration)
+        config.orientation = AndroidConfiguration.ORIENTATION_LANDSCAPE
+        config.smallestScreenWidthDp = 600
+        config.screenWidthDp = 840
+        config.screenHeightDp = 600
+        config.screenLayout = config.screenLayout or
+            AndroidConfiguration.SCREENLAYOUT_LONG_YES or
+            AndroidConfiguration.SCREENLAYOUT_SIZE_LARGE
+        controller.configurationChange(config)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        // Handled via configChanges: same instance, view state intact.
+        assertTrue(controller.get() === activity)
+        val switchAfter = activity.findViewById<Switch>(R.id.switch_auto_update)
+        assertTrue(switchAfter === switch)
+        assertFalse(switchAfter.isChecked)
+        assertEquals(
+            "현재 버전: 1.1.0",
+            activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
+        )
+        assertTrue(
+            activity.findViewById<TextView>(R.id.text_update_state).text.isNotEmpty(),
+        )
+    }
+
     // ---- Notifications --------------------------------------------------------
 
     @Test
@@ -308,6 +433,10 @@ class AppUpdateTest {
 
         // The tap target opens settings at the update section.
         val posted = manager.allNotifications.single()
+        assertEquals(
+            R.drawable.ic_update_notification,
+            shadowOf(posted.smallIcon).resId,
+        )
         val savedIntent = shadowOf(posted.contentIntent).savedIntent
         assertEquals(SettingsActivity::class.java.name, savedIntent.component?.className)
         assertTrue(savedIntent.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATE_SECTION, false))
