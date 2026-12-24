@@ -13,6 +13,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.deletehorizon.homewidget.data.DeviceCalendarReader
+import com.deletehorizon.homewidget.data.UpdateStateStore
 import java.util.concurrent.TimeUnit
 
 object WorkScheduler {
@@ -20,6 +21,7 @@ object WorkScheduler {
     const val UNIQUE_PERIODIC = "widget-refresh-periodic"
     const val UNIQUE_IMMEDIATE = "widget-refresh-immediate"
     const val UNIQUE_CALENDAR = "widget-calendar-trigger"
+    const val UNIQUE_UPDATE_CHECK = "app-update-check"
 
     /** Observe the whole calendar provider (with descendants), not just Instances. */
     val CALENDAR_TRIGGER_URI: Uri = CalendarContract.CONTENT_URI
@@ -58,9 +60,31 @@ object WorkScheduler {
             .enqueueUniquePeriodicWork(UNIQUE_CALENDAR, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
+    /** Once-a-day GitHub release check; network required, kept unique. */
+    fun scheduleUpdateCheck(context: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(1, TimeUnit.DAYS)
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniquePeriodicWork(UNIQUE_UPDATE_CHECK, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    fun cancelUpdateCheck(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_UPDATE_CHECK)
+    }
+
     fun scheduleAll(context: Context) {
         schedulePeriodic(context)
         scheduleCalendarTrigger(context)
+        if (UpdateStateStore(context).autoCheckEnabled) {
+            scheduleUpdateCheck(context)
+        } else {
+            cancelUpdateCheck(context)
+        }
     }
 
     fun enqueueImmediate(context: Context) {
@@ -76,5 +100,6 @@ object WorkScheduler {
         wm.cancelUniqueWork(UNIQUE_PERIODIC)
         wm.cancelUniqueWork(UNIQUE_IMMEDIATE)
         wm.cancelUniqueWork(UNIQUE_CALENDAR)
+        wm.cancelUniqueWork(UNIQUE_UPDATE_CHECK)
     }
 }
