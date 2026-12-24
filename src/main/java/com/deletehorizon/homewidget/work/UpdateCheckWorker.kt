@@ -29,9 +29,13 @@ class UpdateCheckWorker(
         val installed = AppVersionInfo.installedVersionName(context)
         store.reconcileWithInstalled(installed)
 
-        // Clean leftovers from an interrupted or cancelled download.
+        // Clean leftovers from an interrupted or cancelled download, but only
+        // stale ones: a download may be running in the settings screen.
         withContext(Dispatchers.IO) {
-            UpdateDownloader.cleanLeftovers(context.cacheDir)
+            UpdateDownloader.cleanLeftovers(
+                context.cacheDir,
+                maxAgeMillis = java.util.concurrent.TimeUnit.HOURS.toMillis(1),
+            )
         }
 
         if (!store.autoCheckEnabled) return Result.success()

@@ -85,12 +85,24 @@ class UpdateDownloader(private val client: GithubUpdateClient) {
 
         fun tempFile(cacheDir: File): File = File(cacheDir, TEMP_NAME)
 
-        fun cleanLeftovers(cacheDir: File) {
+        /**
+         * Deletes leftover temp files. With [maxAgeMillis] set, only files
+         * older than that are removed (the daily worker uses this so it can
+         * never delete a file a running download is using); without it every
+         * leftover goes (the downloader calls this before it starts).
+         */
+        fun cleanLeftovers(
+            cacheDir: File,
+            maxAgeMillis: Long? = null,
+            nowMillis: Long = System.currentTimeMillis(),
+        ) {
             val files = runCatching { cacheDir.listFiles() }.getOrNull() ?: return
             for (file in files) {
-                if (file.isFile && file.name.startsWith(TEMP_PREFIX)) {
-                    runCatching { file.delete() }
+                if (!file.isFile || !file.name.startsWith(TEMP_PREFIX)) continue
+                if (maxAgeMillis != null && nowMillis - file.lastModified() < maxAgeMillis) {
+                    continue
                 }
+                runCatching { file.delete() }
             }
         }
 

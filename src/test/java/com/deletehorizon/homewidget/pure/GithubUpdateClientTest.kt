@@ -404,4 +404,28 @@ class GithubUpdateClientTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun cleanLeftoversWithMaxAgeKeepsFreshFiles() {
+        val dir = Files.createTempDirectory("hw-clean-age-test").toFile()
+        try {
+            val now = 1_700_000_000_000L
+            val hour = java.util.concurrent.TimeUnit.HOURS.toMillis(1)
+            val stale = File(dir, "app-update-download.tmp").apply {
+                writeText("old")
+                setLastModified(now - 2 * hour)
+            }
+            val fresh = File(dir, "app-update-fresh.tmp").apply {
+                writeText("new")
+                setLastModified(now)
+            }
+            File(dir, "unrelated.txt").writeText("keep")
+            UpdateDownloader.cleanLeftovers(dir, maxAgeMillis = hour, nowMillis = now)
+            assertFalse("stale leftover removed", stale.exists())
+            assertTrue("fresh file (maybe in use) kept", fresh.exists())
+            assertTrue(File(dir, "unrelated.txt").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
