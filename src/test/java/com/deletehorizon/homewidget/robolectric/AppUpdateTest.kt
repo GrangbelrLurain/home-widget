@@ -1,0 +1,412 @@
+package com.deletehorizon.homewidget.robolectric
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.view.View
+import android.widget.Button
+import android.widget.Switch
+import android.widget.TextView
+import androidx.work.Configuration
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.deletehorizon.homewidget.R
+import com.deletehorizon.homewidget.data.InstallForegroundTracker
+import com.deletehorizon.homewidget.data.SettingsStore
+import com.deletehorizon.homewidget.data.TokenStore
+import com.deletehorizon.homewidget.data.UpdateNotifier
+import com.deletehorizon.homewidget.data.UpdateStateStore
+import com.deletehorizon.homewidget.pure.GithubUpdateConfig
+import com.deletehorizon.homewidget.pure.ReleaseAsset
+import com.deletehorizon.homewidget.pure.ReleaseCandidate
+import com.deletehorizon.homewidget.ui.SettingsActivity
+import com.deletehorizon.homewidget.widget.BootReceiver
+import com.deletehorizon.homewidget.widget.InstallStatusReceiver
+import com.deletehorizon.homewidget.work.WorkScheduler
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.TimeUnit
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@Config(sdk = [35])
+class AppUpdateTest {
+
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private val application: Application get() = RuntimeEnvironment.getApplication()
+
+    @Before
+    fun setUp() {
+        context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("secure_token", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(UpdateStateStore.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        InstallStatusReceiver.clearPendingConfirm()
+        InstallForegroundTracker.isInForeground = false
+        runCatching {
+            WorkManager.initialize(context, Configuration.Builder().build())
+        }
+    }
+
+    private fun launch(): SettingsActivity =
+        Robolectric.buildActivity(SettingsActivity::class.java).create().start().resume().get()
+
+    private fun candidate(version: String = "9.9.9") = ReleaseCandidate(
+        version = version,
+        tagName = "v$version",
+        apkAsset = ReleaseAsset(
+            name = GithubUpdateConfig.apkAssetName(version),
+            browserDownloadUrl = GithubUpdateConfig.apkDownloadUrl(version),
+            digestHex = "a".repeat(64),
+        ),
+        checksumAsset = ReleaseAsset(
+            name = GithubUpdateConfig.checksumAssetName(version),
+            browserDownloadUrl = GithubUpdateConfig.checksumDownloadUrl(version),
+        ),
+    )
+
+    private fun workInfos(): List<WorkInfo> =
+        WorkManager.getInstance(context)
+            .getWorkInfosForUniqueWork(WorkScheduler.UNIQUE_UPDATE_CHECK)
+            .get(10, TimeUnit.SECONDS)
+
+    // ---- Legacy (1.0.x) preferences load unchanged -------------------------
+
+    @Test
+    fun legacyPreferencesFileLoadsUnchangedWithTokenPresent() {
+        // Simulate a file saved by 1.0.2/1.0.3: base_url written in the same
+        // save as the token, plus every existing key.
+        TokenStore(context) { testKey }.save("hwr_legacy_token")
+        val prefs = context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("base_url", "https://example.com")
+            .putBoolean("show_date_weather", false)
+            .putBoolean("show_schedule", true)
+            .putBoolean("show_agents", false)
+            .putString("placement", "TOP")
+            .putString("alignment", "RIGHT")
+            .putString("text_size", "LARGE")
+            .putInt("margin_dp", 24)
+            .putFloat("lat", 35.1796f)
+            .putFloat("lon", 129.0756f)
+            .putString("location_label", "부산")
+            .putStringSet("calendar_ids", setOf("7", "9"))
+            .putBoolean("calendars_configured", true)
+            .putString("agent_tap_type", "URL")
+            .putString("agent_tap_value", "https://example.com/agents")
+            .commit()
+
+        val loaded = SettingsStore(context).load()
+        assertEquals("https://example.com", loaded.baseUrl)
+        assertFalse(loaded.showDateWeather)
+        assertTrue(loaded.showSchedule)
+        assertFalse(loaded.showAgents)
+        assertEquals(
+            com.deletehorizon.homewidget.pure.Placement.TOP,
+            loaded.placement,
+        )
+        assertEquals(
+            com.deletehorizon.homewidget.pure.TextAlignmentSetting.RIGHT,
+            loaded.alignment,
+        )
+        assertEquals(
+            com.deletehorizon.homewidget.pure.TextSizeSetting.LARGE,
+            loaded.textSize,
+        )
+        assertEquals(24, loaded.marginDp)
+        assertEquals(35.1796, loaded.latitude, 0.001)
+        assertEquals(129.0756, loaded.longitude, 0.001)
+        assertEquals("부산", loaded.locationLabel)
+        assertEquals(setOf(7L, 9L), loaded.selectedCalendarIds)
+        assertTrue(loaded.calendarsConfigured)
+        assertEquals(
+            com.deletehorizon.homewidget.pure.AgentTapType.URL,
+            loaded.agentTapType,
+        )
+        assertEquals("https://example.com/agents", loaded.agentTapValue)
+        // The token lives in its own encrypted store and is untouched.
+        assertEquals("hwr_legacy_token", TokenStore(context) { testKey }.load())
+    }
+
+    // ---- MY_PACKAGE_REPLACED -----------------------------------------------
+
+    @Test
+    fun myPackageReplacedSchedulesDailyCheckAndClearsStaleState() {
+        val store = UpdateStateStore(context)
+        // Known release equals the installed version (1.1.0): stale.
+        store.saveAvailable(candidate("1.1.0"), 123L)
+        assertEquals("1.1.0", store.availableVersion)
+
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+
+        assertNull(store.availableVersion)
+        val infos = workInfos()
+        assertTrue("expected scheduled daily check, got $infos", infos.isNotEmpty())
+        assertEquals(WorkInfo.State.ENQUEUED, infos.single().state)
+    }
+
+    // ---- Update state store -------------------------------------------------
+
+    @Test
+    fun updateStoreDefaultsAndRoundTrip() {
+        val store = UpdateStateStore(context)
+        assertTrue(store.autoCheckEnabled)
+        assertNull(store.availableVersion)
+        assertEquals(-1, store.pendingSessionId)
+        assertFalse(store.lastManualCheckFailed)
+
+        store.saveAvailable(candidate("1.2.0"), 456L)
+        val known = store.knownCandidate()
+        assertNotNull(known)
+        assertEquals("1.2.0", known!!.version)
+        assertEquals(GithubUpdateConfig.apkDownloadUrl("1.2.0"), known.apkAsset.browserDownloadUrl)
+        assertEquals("a".repeat(64), known.apkAsset.digestHex)
+        assertEquals(456L, store.lastCheckedAtMillis)
+
+        store.reconcileWithInstalled("1.2.0")
+        assertNull(store.availableVersion)
+        store.saveAvailable(candidate("1.2.0"), 456L)
+        store.reconcileWithInstalled("1.1.0")
+        assertEquals("1.2.0", store.availableVersion)
+    }
+
+    // ---- Settings section ---------------------------------------------------
+
+    @Test
+    fun settingsShowsInstalledVersionAndOffersUpdateOnlyWhenNewerKnown() {
+        UpdateStateStore(context).saveAvailable(candidate("9.9.9"), 100L)
+        val activity = launch()
+        assertEquals(
+            "현재 버전: 1.1.0",
+            activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
+        )
+        assertEquals(
+            "새 버전 9.9.9 사용 가능",
+            activity.findViewById<TextView>(R.id.text_update_state).text.toString(),
+        )
+        assertEquals(
+            View.VISIBLE,
+            activity.findViewById<Button>(R.id.button_install_update).visibility,
+        )
+        assertTrue(activity.findViewById<Switch>(R.id.switch_auto_update).isChecked)
+    }
+
+    @Test
+    fun settingsHidesUpdateButtonAndClearsStaleKnownVersion() {
+        UpdateStateStore(context).saveAvailable(candidate("1.1.0"), 100L)
+        val activity = launch()
+        assertEquals(
+            View.GONE,
+            activity.findViewById<Button>(R.id.button_install_update).visibility,
+        )
+        assertNull(UpdateStateStore(context).availableVersion)
+        // saveAvailable recorded a successful check, so this reads up-to-date.
+        assertEquals(
+            "최신 버전을 사용 중입니다",
+            activity.findViewById<TextView>(R.id.text_update_state).text.toString(),
+        )
+    }
+
+    @Test
+    fun launchNeverRequestsNotificationPermissionButSectionTapDoes() {
+        val activity = launch()
+        assertNull(shadowOf(activity).lastRequestedPermission)
+
+        // Tapping "지금 확인" asks (Android 13+), and only from this section.
+        // The launched coroutine stays parked on Robolectric's paused main
+        // looper, so no network call happens here.
+        activity.findViewById<Button>(R.id.button_check_update).performClick()
+        val requested = shadowOf(activity).lastRequestedPermission
+        assertNotNull(requested)
+        assertEquals(
+            listOf(Manifest.permission.POST_NOTIFICATIONS),
+            requested!!.requestedPermissions.toList(),
+        )
+    }
+
+    @Test
+    fun switchOffCancelsDailyCheckAndSwitchOnReschedules() {
+        WorkScheduler.scheduleUpdateCheck(context)
+        assertEquals(WorkInfo.State.ENQUEUED, workInfos().single().state)
+
+        val activity = launch()
+        val switch = activity.findViewById<Switch>(R.id.switch_auto_update)
+        assertTrue(switch.isChecked)
+        switch.performClick()
+        assertFalse(switch.isChecked)
+        assertFalse(UpdateStateStore(context).autoCheckEnabled)
+        val afterOff = workInfos()
+        assertTrue(
+            "expected cancelled work, got $afterOff",
+            afterOff.all { it.state == WorkInfo.State.CANCELLED },
+        )
+
+        switch.performClick()
+        assertTrue(switch.isChecked)
+        assertTrue(UpdateStateStore(context).autoCheckEnabled)
+        // Cancelling then re-enqueuing leaves an active (enqueued) job; the
+        // earlier cancelled info may be pruned or replaced depending on
+        // WorkManager timing, so accept any non-cancelled active info.
+        val afterOn = workInfos()
+        assertTrue(
+            "expected an active job after switching on, got $afterOn",
+            afterOn.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING },
+        )
+    }
+
+    // ---- Notifications --------------------------------------------------------
+
+    @Test
+    fun notificationPostedOncePerVersionWhenPermissionGranted() {
+        shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val manager = shadowOf(
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager,
+        )
+        assertTrue(UpdateNotifier.notifyIfNewVersion(context, "1.2.0"))
+        assertEquals(1, manager.allNotifications.size)
+        assertFalse(UpdateNotifier.notifyIfNewVersion(context, "1.2.0"))
+        assertEquals(1, manager.allNotifications.size)
+        assertEquals("1.2.0", UpdateStateStore(context).notifiedVersion)
+
+        // The tap target opens settings at the update section.
+        val posted = manager.allNotifications.single()
+        val savedIntent = shadowOf(posted.contentIntent).savedIntent
+        assertEquals(SettingsActivity::class.java.name, savedIntent.component?.className)
+        assertTrue(savedIntent.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATE_SECTION, false))
+
+        // A different version notifies again (replacing the same-id post).
+        assertTrue(UpdateNotifier.notifyIfNewVersion(context, "1.3.0"))
+        assertEquals("1.3.0", UpdateStateStore(context).notifiedVersion)
+    }
+
+    @Test
+    fun deniedNotificationPermissionStillShowsVersionInSection() {
+        shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val manager = shadowOf(
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager,
+        )
+        val store = UpdateStateStore(context)
+        store.saveAvailable(candidate("9.9.9"), 100L)
+
+        assertFalse(UpdateNotifier.notifyIfNewVersion(context, "9.9.9"))
+        assertTrue(manager.allNotifications.isEmpty())
+        // Not marked notified, and the known version is retained for the UI.
+        assertNull(store.notifiedVersion)
+        assertEquals("9.9.9", store.availableVersion)
+
+        val activity = launch()
+        assertEquals(
+            "새 버전 9.9.9 사용 가능",
+            activity.findViewById<TextView>(R.id.text_update_state).text.toString(),
+        )
+        assertEquals(
+            View.VISIBLE,
+            activity.findViewById<Button>(R.id.button_install_update).visibility,
+        )
+    }
+
+    // ---- Install status receiver ----------------------------------------------
+
+    private fun statusIntent(sessionId: Int, status: Int, confirm: Intent? = null): Intent {
+        val intent = Intent(context, InstallStatusReceiver::class.java).apply {
+            action = InstallStatusReceiver.ACTION_INSTALL_STATUS
+            putExtra(PackageInstaller.EXTRA_STATUS, status)
+            putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId)
+        }
+        if (confirm != null) intent.putExtra(Intent.EXTRA_INTENT, confirm)
+        return intent
+    }
+
+    @Test
+    fun pendingUserActionFromOtherSessionIsIgnored() {
+        val store = UpdateStateStore(context)
+        store.pendingSessionId = 77
+        val receiver = InstallStatusReceiver()
+        receiver.onReceive(
+            context,
+            statusIntent(
+                sessionId = 78,
+                status = PackageInstaller.STATUS_PENDING_USER_ACTION,
+                confirm = Intent(context, SettingsActivity::class.java),
+            ),
+        )
+        assertNull(InstallStatusReceiver.pendingConfirmIntent)
+        assertFalse(store.pendingConfirmAvailable)
+        receiver.onReceive(
+            context,
+            statusIntent(sessionId = 78, status = PackageInstaller.STATUS_FAILURE),
+        )
+        assertEquals(77, store.pendingSessionId)
+        assertNull(store.installMessage)
+    }
+
+    @Test
+    fun pendingUserActionWhileBackgroundedIsLeftForUserTap() {
+        val store = UpdateStateStore(context)
+        store.pendingSessionId = 77
+        InstallForegroundTracker.isInForeground = false
+        val confirm = Intent(context, SettingsActivity::class.java)
+        InstallStatusReceiver().onReceive(
+            context,
+            statusIntent(77, PackageInstaller.STATUS_PENDING_USER_ACTION, confirm),
+        )
+        // Held, flagged, but not launched from the background.
+        assertNotNull(InstallStatusReceiver.pendingConfirmIntent)
+        assertTrue(store.pendingConfirmAvailable)
+        assertNull(shadowOf(application).nextStartedActivity)
+
+        InstallForegroundTracker.isInForeground = true
+        assertTrue(InstallStatusReceiver.launchPendingConfirm(context))
+        val started = shadowOf(application).nextStartedActivity
+        assertNotNull(started)
+        assertEquals(SettingsActivity::class.java.name, started!!.component?.className)
+    }
+
+    @Test
+    fun installFailureMapsToShortKoreanMessageAndClearsPending() {
+        val store = UpdateStateStore(context)
+        store.pendingSessionId = 77
+        InstallStatusReceiver().onReceive(
+            context,
+            statusIntent(77, PackageInstaller.STATUS_FAILURE_ABORTED),
+        )
+        assertEquals("설치가 취소되었습니다.", store.installMessage)
+        assertEquals(-1, store.pendingSessionId)
+        assertFalse(store.pendingConfirmAvailable)
+    }
+
+    @Test
+    fun installSuccessClearsPendingAndStaleUpdateState() {
+        val store = UpdateStateStore(context)
+        store.pendingSessionId = 77
+        store.saveAvailable(candidate("9.9.9"), 100L)
+        InstallStatusReceiver().onReceive(
+            context,
+            statusIntent(77, PackageInstaller.STATUS_SUCCESS),
+        )
+        assertEquals(-1, store.pendingSessionId)
+        assertNull(store.availableVersion)
+        assertNull(InstallStatusReceiver.pendingConfirmIntent)
+    }
+
+    companion object {
+        private val testKey: SecretKey by lazy {
+            KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        }
+    }
+}
