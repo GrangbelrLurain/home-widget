@@ -98,4 +98,29 @@ class SettingsActivityTest {
         assertEquals("", saved.baseUrl)
         assertEquals(Placement.BOTTOM, saved.placement)
     }
+
+    @Test
+    fun unreadableStoredTokenShowsGuidanceAndEmptyFieldSaveKeepsCiphertext() {
+        // A ciphertext is stored but cannot be decrypted (unreadable now).
+        val tokenPrefs = context.getSharedPreferences("secure_token", Context.MODE_PRIVATE)
+        tokenPrefs.edit().putString("token_ciphertext", "not-a-real-ciphertext").commit()
+
+        val activity = launch()
+        assertEquals(
+            "저장된 토큰을 읽지 못했어요. 다시 시도해도 같으면 토큰을 다시 입력해 주세요.",
+            activity.findViewById<TextView>(R.id.text_token_state).text.toString(),
+        )
+
+        // Saving other settings with an empty token field must not clear it.
+        activity.findViewById<EditText>(R.id.input_base_url).setText("https://example.com")
+        activity.findViewById<EditText>(R.id.input_token).setText("")
+        activity.findViewById<RadioButton>(R.id.radio_placement_bottom).performClick()
+        activity.findViewById<android.widget.Button>(R.id.button_save).performClick()
+
+        assertEquals(
+            "not-a-real-ciphertext",
+            tokenPrefs.getString("token_ciphertext", null),
+        )
+        assertEquals(Placement.BOTTOM, SettingsStore(context).load().placement)
+    }
 }

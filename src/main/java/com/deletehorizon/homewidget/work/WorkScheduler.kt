@@ -90,6 +90,7 @@ object WorkScheduler {
     fun enqueueImmediate(context: Context) {
         val request = OneTimeWorkRequestBuilder<RefreshWorker>()
             .setInputData(Data.Builder().putString(INPUT_MODE, MODE_FULL).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context)
             .enqueueUniqueWork(UNIQUE_IMMEDIATE, ExistingWorkPolicy.REPLACE, request)

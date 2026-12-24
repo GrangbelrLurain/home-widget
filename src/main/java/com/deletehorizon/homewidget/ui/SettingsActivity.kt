@@ -38,6 +38,7 @@ import com.deletehorizon.homewidget.data.GithubUpdateClient
 import com.deletehorizon.homewidget.data.InstallForegroundTracker
 import com.deletehorizon.homewidget.data.InstallStartResult
 import com.deletehorizon.homewidget.data.SettingsStore
+import com.deletehorizon.homewidget.data.TokenLoadResult
 import com.deletehorizon.homewidget.data.TokenStore
 import com.deletehorizon.homewidget.data.UpdateCheckResult
 import com.deletehorizon.homewidget.data.UpdateDownloadOutcome
@@ -315,8 +316,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshTokenState(prefs: WidgetPrefs) {
-        val has = TokenStore(this).hasToken()
-        textTokenState.text = if (has) "토큰 저장됨 (새 토큰을 입력하면 교체됩니다)" else "토큰 없음"
+        textTokenState.text = when (TokenStore(this).load()) {
+            is TokenLoadResult.Loaded -> "토큰 저장됨 (새 토큰을 입력하면 교체됩니다)"
+            TokenLoadResult.NoToken -> "토큰 없음"
+            TokenLoadResult.Unreadable -> TOKEN_UNREADABLE_MESSAGE
+        }
         @Suppress("UNUSED_VARIABLE") val unused = prefs
     }
 
@@ -620,7 +624,18 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
         val typedToken = inputToken.text?.toString()?.trim().orEmpty()
-        val token = typedToken.ifEmpty { TokenStore(this).load() }
+        val token: String? = if (typedToken.isNotEmpty()) {
+            typedToken
+        } else {
+            when (val stored = TokenStore(this).load()) {
+                is TokenLoadResult.Loaded -> stored.token
+                TokenLoadResult.NoToken -> null
+                TokenLoadResult.Unreadable -> {
+                    textTestResult.text = TOKEN_UNREADABLE_MESSAGE
+                    return
+                }
+            }
+        }
         if (token.isNullOrBlank()) {
             textTestResult.text = "토큰을 입력해 주세요."
             return
@@ -646,8 +661,11 @@ class SettingsActivity : AppCompatActivity() {
     private fun save() {
         val rawBase = inputBaseUrl.text?.toString()
         val typedTokenForSave = inputToken.text?.toString()?.trim().orEmpty()
+        // An unreadable stored token still counts as a token: saving other
+        // settings with an empty token field must not clear it (and reading
+        // it never modifies the stored ciphertext either way).
         val hasEffectiveToken = typedTokenForSave.isNotEmpty() ||
-            !TokenStore(this).load().isNullOrBlank()
+            TokenStore(this).load() != TokenLoadResult.NoToken
         val baseMessage = UrlPolicy.baseUrlMessageForSave(rawBase, hasEffectiveToken)
         if (baseMessage != null) {
             textSavedResult.text = baseMessage
@@ -678,7 +696,11 @@ class SettingsActivity : AppCompatActivity() {
                 url
             }
         }
-        if (typedTokenForSave.isNotEmpty()) TokenStore(this).save(typedTokenForSave)
+        if (typedTokenForSave.isNotEmpty() && !TokenStore(this).save(typedTokenForSave)) {
+            // Keep the previously stored token; tell the user instead of crashing.
+            textSavedResult.text = "토큰을 저장하지 못했어요. 다시 시도해 주세요."
+            return
+        }
 
         val checkedCalendarIds = mutableSetOf<Long>()
         var sawCalendar = false
@@ -740,5 +762,7 @@ class SettingsActivity : AppCompatActivity() {
     companion object {
         private const val REQUEST_CALENDAR = 42
         private const val REQUEST_NOTIFICATIONS = 43
+        const val TOKEN_UNREADABLE_MESSAGE =
+            "저장된 토큰을 읽지 못했어요. 다시 시도해도 같으면 토큰을 다시 입력해 주세요."
     }
 }

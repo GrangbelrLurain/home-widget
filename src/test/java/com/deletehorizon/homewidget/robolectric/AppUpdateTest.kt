@@ -143,7 +143,47 @@ class AppUpdateTest {
         )
         assertEquals("https://example.com/agents", loaded.agentTapValue)
         // The token lives in its own encrypted store and is untouched.
-        assertEquals("hwr_legacy_token", TokenStore(context) { testKey }.load())
+        assertEquals(
+            com.deletehorizon.homewidget.data.TokenLoadResult.Loaded("hwr_legacy_token"),
+            TokenStore(context) { testKey }.load(),
+        )
+    }
+
+    @Test
+    fun myPackageReplacedAfterLegacyUpgradeKeepsAllSettingsAndCiphertextIdentical() {
+        // Prefs written exactly as 1.0.2/1.0.3 wrote them, token included.
+        TokenStore(context) { testKey }.save("hwr_legacy_token")
+        val tokenPrefs = context.getSharedPreferences("secure_token", Context.MODE_PRIVATE)
+        val ciphertextBefore = tokenPrefs.getString("token_ciphertext", null)
+        val prefs = context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("base_url", "https://example.com")
+            .putBoolean("show_date_weather", false)
+            .putBoolean("show_schedule", true)
+            .putBoolean("show_agents", false)
+            .putString("placement", "TOP")
+            .putString("alignment", "RIGHT")
+            .putString("text_size", "LARGE")
+            .putInt("margin_dp", 24)
+            .putFloat("lat", 35.1796f)
+            .putFloat("lon", 129.0756f)
+            .putString("location_label", "부산")
+            .putStringSet("calendar_ids", setOf("7", "9"))
+            .putBoolean("calendars_configured", true)
+            .putString("agent_tap_type", "URL")
+            .putString("agent_tap_value", "https://example.com/agents")
+            .commit()
+
+        val settingsBefore = SettingsStore(context).load()
+
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+
+        assertEquals(settingsBefore, SettingsStore(context).load())
+        assertEquals(ciphertextBefore, tokenPrefs.getString("token_ciphertext", null))
+        assertEquals(
+            com.deletehorizon.homewidget.data.TokenLoadResult.Loaded("hwr_legacy_token"),
+            TokenStore(context) { testKey }.load(),
+        )
     }
 
     // ---- MY_PACKAGE_REPLACED -----------------------------------------------
@@ -151,9 +191,9 @@ class AppUpdateTest {
     @Test
     fun myPackageReplacedSchedulesDailyCheckAndClearsStaleState() {
         val store = UpdateStateStore(context)
-        // Known release equals the installed version (1.1.0): stale.
-        store.saveAvailable(candidate("1.1.0"), 123L)
-        assertEquals("1.1.0", store.availableVersion)
+        // Known release equals the installed version (1.2.0): stale.
+        store.saveAvailable(candidate("1.2.0"), 123L)
+        assertEquals("1.2.0", store.availableVersion)
 
         BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
 
@@ -166,7 +206,7 @@ class AppUpdateTest {
     @Test
     fun myPackageReplacedClearsInstallTracesLeftoverAndNotification() {
         val store = UpdateStateStore(context)
-        store.saveAvailable(candidate("1.1.0"), 123L)
+        store.saveAvailable(candidate("1.2.0"), 123L)
         store.installMessage = "설치 확인을 기다리는 중입니다."
         store.pendingSessionId = 77
         store.pendingConfirmAvailable = true
@@ -251,7 +291,7 @@ class AppUpdateTest {
         UpdateStateStore(context).saveAvailable(candidate("9.9.9"), 100L)
         val activity = launch()
         assertEquals(
-            "현재 버전: 1.1.0",
+            "현재 버전: 1.2.0",
             activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
         )
         assertEquals(
@@ -267,7 +307,7 @@ class AppUpdateTest {
 
     @Test
     fun settingsHidesUpdateButtonAndClearsStaleKnownVersion() {
-        UpdateStateStore(context).saveAvailable(candidate("1.1.0"), 100L)
+        UpdateStateStore(context).saveAvailable(candidate("1.2.0"), 100L)
         val activity = launch()
         assertEquals(
             View.GONE,
@@ -409,7 +449,7 @@ class AppUpdateTest {
         assertTrue(switchAfter === switch)
         assertFalse(switchAfter.isChecked)
         assertEquals(
-            "현재 버전: 1.1.0",
+            "현재 버전: 1.2.0",
             activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
         )
         assertTrue(
