@@ -122,6 +122,25 @@ keyPassword=change-me
 ./gradlew assembleRelease
 ```
 
+## 릴리스 만들기
+
+1. `build.gradle.kts`에서 `versionCode`를 올리고 `versionName`을 `vX.Y.Z` 태그와 일치하는 `X.Y.Z` 형식으로 바꿉니다.
+2. 변경을 `main`에 병합합니다. 태그는 `main`의 조상인 커밋에만 달 수 있습니다.
+3. `vX.Y.Z` 태그를 푸시합니다. GitHub Actions의 Release 워크플로(`.github/workflows/release.yml`)가 테스트와 릴리스 lint를 실행하고, 아래 시크릿으로 서명한 APK의 서명·패키지·버전·디버그 여부를 검증한 뒤 초안 릴리스를 만들어 자산을 첨부하고 발행합니다. 같은 태그의 릴리스가 이미 있으면 덮어쓰지 않고 실패합니다.
+
+서명 시크릿은 저장소 설정의 Environments에서 `release` 환경을 만들고 그 환경 시크릿으로 등록합니다(값은 전부 자리표시자입니다).
+
+| 이름 | 내용 |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | 키스토어 파일을 base64로 인코딩한 값 |
+| `RELEASE_STORE_PASSWORD` | 키스토어 비밀번호 |
+| `RELEASE_KEY_ALIAS` | 서명 키 alias |
+| `RELEASE_KEY_PASSWORD` | 서명 키 비밀번호 |
+
+드라이런: Actions에서 Release 워크플로를 `workflow_dispatch`로 실행하면 같은 검증과 서명 빌드를 거치고 APK를 1일 보관 워크플로 아티팩트로 올리며, GitHub 릴리스는 만들지 않습니다.
+
+포크에서 바꿀 것: 워크플로의 `EXPECTED_CERT_SHA256_DIGEST`를 자기 서명서의 SHA-256 지문으로 바꾸고, 위 네 시크릿을 자기 키로 등록합니다. 기존 설치본을 업데이트하려면 applicationId와 서명 키가 같아야 합니다.
+
 ## 권한
 
 앱이 직접 선언하는 권한은 `INTERNET`, `ACCESS_NETWORK_STATE`, `READ_CALENDAR`, `RECEIVE_BOOT_COMPLETED`입니다(부팅/업데이트 후 위젯 작업 복원용). 이 외에 WorkManager/AndroidX가 병합하는 권한(`FOREGROUND_SERVICE`, `WAKE_LOCK`, 앱 전용 동적 리시버 권한)이 붙을 수 있습니다. 위치 권한과 정확한 알람 권한은 요청하지 않고, 포그라운드 서비스로 동작하지 않습니다.

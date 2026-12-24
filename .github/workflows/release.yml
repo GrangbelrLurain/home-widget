@@ -1,0 +1,397 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+# Downstream jobs opt into the smallest permission they need. The release
+# signing secrets are only referenced by the signing step in the build job,
+# which runs in the protected "release" environment.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Public SHA-256 fingerprint of the release signing certificate. This is
+  # not secret, but it is specific to this repository's signing key: a fork
+  # that signs with its own key MUST replace this value with the SHA-256
+  # fingerprint of its own release certificate, or verification will fail.
+  EXPECTED_CERT_SHA256_DIGEST: a0ded55bf53a0575a0968468d3c4a89bd3cbc5b6c53e5b56ea83d45af00da52f
+
+jobs:
+  build:
+    name: Build and sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version_name }}
+      artifact_name: ${{ steps.prepare.outputs.artifact_name }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      # All github.* values reach shell scripts through env:, never through
+      # interpolation inside a run: block.
+      - name: Validate tag and version
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          version_count="$(grep -Ec '^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"[^"]+"' build.gradle.kts || true)"
+          if [ "$version_count" != "1" ]; then
+            echo "::error title=Invalid versionName::Expected exactly one versionName assignment in build.gradle.kts, found ${version_count}."
+            exit 1
+          fi
+          version_name="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' build.gradle.kts | head -n 1)"
+          if ! printf '%s' "$version_name" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error title=Invalid versionName::versionName '${version_name}' must have the form X.Y.Z."
+            exit 1
+          fi
+          printf 'version_name=%s\n' "$version_name" >> "$GITHUB_OUTPUT"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Dry run for version ${version_name}; tag validation skipped."
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" != "push" ] || [ "$REF_TYPE" != "tag" ]; then
+            echo "::error title=Invalid ref::Expected a tag push, got event '${EVENT_NAME}' for ref type '${REF_TYPE}'."
+            exit 1
+          fi
+          if ! printf '%s' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error title=Invalid tag::Tag '${REF_NAME}' must match the form vX.Y.Z."
+            exit 1
+          fi
+          expected_tag="v${version_name}"
+          if [ "$REF_NAME" != "$expected_tag" ]; then
+            echo "::error title=Tag/version mismatch::Tag '${REF_NAME}' does not match versionName '${version_name}' (expected tag '${expected_tag}')."
+            exit 1
+          fi
+
+          git fetch --force --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          git fetch --force origin "+refs/tags/${REF_NAME}:refs/tags/${REF_NAME}"
+          if ! git rev-parse --verify "${COMMIT_SHA}^{commit}" >/dev/null 2>&1; then
+            echo "::error title=Missing tagged commit::Tagged commit ${COMMIT_SHA} is not available in this checkout."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$COMMIT_SHA" refs/remotes/origin/main; then
+            echo "::error title=Tag not on main::Tagged commit ${COMMIT_SHA} is not an ancestor of origin/main. Merge to main before tagging."
+            exit 1
+          fi
+          echo "Tag ${REF_NAME} matches versionName ${version_name} and its commit is on main."
+
+      - name: Check for Android SDK 36 and build-tools 36.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk_root" ]; then
+            echo "::error title=Android SDK not configured::Neither ANDROID_HOME nor ANDROID_SDK_ROOT is set on this runner."
+            exit 1
+          fi
+          platform_dir="$sdk_root/platforms/android-36"
+          build_tools_dir="$sdk_root/build-tools/36.0.0"
+          if [ ! -d "$platform_dir" ]; then
+            echo "::error title=Missing Android SDK platform::Expected Android SDK platform 36 at ${platform_dir}, but it is missing from the runner image."
+            exit 1
+          fi
+          if [ ! -d "$build_tools_dir" ]; then
+            echo "::error title=Missing Android build-tools::Expected Android build-tools 36.0.0 at ${build_tools_dir}, but it is missing from the runner image."
+            exit 1
+          fi
+          for tool in apksigner aapt2; do
+            if [ ! -x "$build_tools_dir/$tool" ]; then
+              echo "::error title=Missing Android build tool::Expected executable ${tool} in ${build_tools_dir}."
+              exit 1
+            fi
+          done
+          echo "Found Android SDK platform 36 and build-tools 36.0.0 under ${sdk_root}."
+
+      # No release secrets are present in this step's environment, and no
+      # Gradle or Actions caches are used anywhere in this workflow, so a
+      # poisoned cache cannot reach the signing build.
+      - name: Run unit tests and release lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon testDebugUnitTest lintRelease
+
+      # The only step that receives the release signing secrets. Secret
+      # values are never printed, never passed on a command line (the
+      # keystore is decoded from stdin and Gradle reads the properties
+      # file), and are unset before Gradle runs. The trap removes the
+      # decoded keystore and keystore.properties on success and failure.
+      - name: Assemble signed release APK
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          for secret_name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [ -z "${!secret_name:-}" ]; then
+              echo "::error title=Missing release secret::Required secret ${secret_name} is not set in the release environment."
+              exit 1
+            fi
+          done
+
+          keystore_path="$RUNNER_TEMP/release.keystore"
+          properties_path="$GITHUB_WORKSPACE/keystore.properties"
+          cleanup() {
+            rm -f "$keystore_path" "$properties_path"
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$keystore_path"
+          if [ ! -s "$keystore_path" ]; then
+            echo "::error title=Empty keystore::Decoded release keystore is empty; check RELEASE_KEYSTORE_BASE64."
+            exit 1
+          fi
+
+          # Escape a value for java.util.Properties, which is how
+          # build.gradle.kts loads keystore.properties: backslash, the
+          # whitespace escapes, and the property separators/comment
+          # characters must all be escaped so any password round-trips.
+          escape_properties_value() {
+            local value="$1"
+            local escaped=""
+            local char
+            local i
+            for ((i = 0; i < ${#value}; i++)); do
+              char="${value:i:1}"
+              case "$char" in
+                '\') escaped+='\\' ;;
+                $'\n') escaped+='\n' ;;
+                $'\r') escaped+='\r' ;;
+                $'\t') escaped+='\t' ;;
+                $'\f') escaped+='\f' ;;
+                '='|':'|'#'|'!') escaped+="\\$char" ;;
+                ' ') escaped+='\ ' ;;
+                *) escaped+="$char" ;;
+              esac
+            done
+            printf '%s' "$escaped"
+          }
+
+          {
+            printf 'storeFile=%s\n' "$(escape_properties_value "$keystore_path")"
+            printf 'storePassword=%s\n' "$(escape_properties_value "$RELEASE_STORE_PASSWORD")"
+            printf 'keyAlias=%s\n' "$(escape_properties_value "$RELEASE_KEY_ALIAS")"
+            printf 'keyPassword=%s\n' "$(escape_properties_value "$RELEASE_KEY_PASSWORD")"
+          } > "$properties_path"
+
+          unset RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD
+
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Verify release APK
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+
+          apk_path="build/outputs/apk/release/home-widget-release.apk"
+          if [ ! -f "$apk_path" ]; then
+            echo "::error title=Missing APK::Signed APK not found at ${apk_path}."
+            exit 1
+          fi
+
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk_root" ]; then
+            echo "::error title=Android SDK not configured::Neither ANDROID_HOME nor ANDROID_SDK_ROOT is set on this runner."
+            exit 1
+          fi
+          build_tools_dir="$sdk_root/build-tools/36.0.0"
+          apksigner_path="$build_tools_dir/apksigner"
+          aapt2_path="$build_tools_dir/aapt2"
+          for tool_path in "$apksigner_path" "$aapt2_path"; do
+            if [ ! -x "$tool_path" ]; then
+              echo "::error title=Missing Android build tool::Expected executable ${tool_path} from build-tools 36.0.0."
+              exit 1
+            fi
+          done
+
+          cert_output="$("$apksigner_path" verify --print-certs "$apk_path")"
+          printf '%s\n' "$cert_output"
+          digest_line="$(printf '%s\n' "$cert_output" | grep 'SHA-256 digest:' | head -n 1 || true)"
+          if [ -z "$digest_line" ]; then
+            echo "::error title=No certificate digest::apksigner did not print a SHA-256 certificate digest."
+            exit 1
+          fi
+          actual_digest="$(printf '%s' "$digest_line" | sed 's/.*SHA-256 digest:[[:space:]]*//' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          expected_digest="$(printf '%s' "$EXPECTED_CERT_SHA256_DIGEST" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ "$actual_digest" != "$expected_digest" ]; then
+            echo "::error title=Certificate mismatch::APK signing certificate SHA-256 digest ${actual_digest} does not match expected ${expected_digest}. Forks must set EXPECTED_CERT_SHA256_DIGEST to their own signing certificate fingerprint."
+            exit 1
+          fi
+
+          badging_output="$("$aapt2_path" dump badging "$apk_path")"
+          printf '%s\n' "$badging_output"
+          package_line="$(printf '%s\n' "$badging_output" | head -n 1)"
+          case "$package_line" in
+            "package: name='com.deletehorizon.homewidget'"*) ;;
+            *)
+              echo "::error title=Unexpected package::Expected package com.deletehorizon.homewidget, got: ${package_line}"
+              exit 1
+              ;;
+          esac
+          if ! printf '%s\n' "$package_line" | grep -Fq "versionName='${VERSION_NAME}'"; then
+            echo "::error title=Version mismatch::Expected versionName '${VERSION_NAME}' in APK badging, got: ${package_line}"
+            exit 1
+          fi
+          if printf '%s\n' "$badging_output" | grep -Eq '^application-debuggable'; then
+            echo "::error title=Debuggable APK::Release APK must not be debuggable."
+            exit 1
+          fi
+          echo "Verified signature, package com.deletehorizon.homewidget, version ${VERSION_NAME}, and non-debuggable flag."
+
+      - name: Prepare release artifact
+        id: prepare
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+
+          if ! printf '%s' "$VERSION_NAME" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error title=Invalid version::Version '${VERSION_NAME}' must have the form X.Y.Z."
+            exit 1
+          fi
+          source_apk="build/outputs/apk/release/home-widget-release.apk"
+          if [ ! -f "$source_apk" ]; then
+            echo "::error title=Missing APK::Signed APK not found at ${source_apk}."
+            exit 1
+          fi
+          apk_name="home-widget-${VERSION_NAME}.apk"
+          checksum_name="${apk_name}.sha256"
+          mv "$source_apk" "$apk_name"
+          sha256sum "$apk_name" > "$checksum_name"
+          sha256sum -c "$checksum_name"
+          printf 'apk_name=%s\n' "$apk_name" >> "$GITHUB_OUTPUT"
+          printf 'artifact_name=%s\n' "home-widget-${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.prepare.outputs.artifact_name }}
+          path: |
+            ${{ steps.prepare.outputs.apk_name }}
+            ${{ steps.prepare.outputs.apk_name }}.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: release-assets
+
+      # Only the default workflow token is used here; there are no release
+      # signing secrets in this job. The release is created as a draft,
+      # assets are attached to the draft, and only then is it published,
+      # so a half-uploaded release is never public. An existing release
+      # for the tag fails the job instead of being overwritten.
+      - name: Create and publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          if ! printf '%s' "$TAG_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error title=Invalid tag::Tag '${TAG_NAME}' must match the form vX.Y.Z."
+            exit 1
+          fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error title=Invalid version::Version '${VERSION}' must have the form X.Y.Z."
+            exit 1
+          fi
+
+          assets_dir="release-assets"
+          apk_name="home-widget-${VERSION}.apk"
+          checksum_name="${apk_name}.sha256"
+          if [ ! -f "$assets_dir/$apk_name" ]; then
+            echo "::error title=Missing APK::Artifact file ${apk_name} was not downloaded."
+            exit 1
+          fi
+          if [ ! -f "$assets_dir/$checksum_name" ]; then
+            echo "::error title=Missing checksum::Artifact file ${checksum_name} was not downloaded."
+            exit 1
+          fi
+          (cd "$assets_dir" && sha256sum -c "$checksum_name")
+          apk_sha256="$(awk '{print $1}' "$assets_dir/$checksum_name")"
+          if ! printf '%s' "$apk_sha256" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+            echo "::error title=Invalid checksum::Checksum file ${checksum_name} does not contain a SHA-256 digest."
+            exit 1
+          fi
+          apk_sha256="$(printf '%s' "$apk_sha256" | tr '[:upper:]' '[:lower:]')"
+
+          if gh release view "$TAG_NAME" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            echo "::error title=Release already exists::A release for tag ${TAG_NAME} already exists; refusing to overwrite it."
+            exit 1
+          fi
+
+          notes="## 설치
+          - Android 12 이상 기기에 설치하세요.
+          - 같은 서명 키로 만든 설치본 위에만 업데이트 가능합니다.
+          - SHA-256: ${apk_sha256}"
+
+          gh release create "$TAG_NAME" \
+            --repo "$RELEASE_REPO" \
+            --verify-tag \
+            --draft \
+            --title "홈 위젯 ${VERSION}" \
+            --generate-notes \
+            --notes "$notes"
+          gh release upload "$TAG_NAME" \
+            --repo "$RELEASE_REPO" \
+            "$assets_dir/$apk_name" \
+            "$assets_dir/$checksum_name"
+          gh release edit "$TAG_NAME" \
+            --repo "$RELEASE_REPO" \
+            --draft=false
