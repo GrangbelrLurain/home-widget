@@ -293,7 +293,8 @@ class WidgetRemoteViewsTest {
         assertTrue(perms.contains("android.permission.ACCESS_NETWORK_STATE"))
         assertTrue(perms.contains("android.permission.READ_CALENDAR"))
         assertTrue("perms=$perms", perms.none { it.contains("EXACT_ALARM") })
-        // Only our three permissions plus whatever WorkManager merges are allowed.
+        // Only our permissions (including the two app-update ones added in
+        // 1.1.0) plus whatever WorkManager merges are allowed.
         val allowed = setOf(
             "android.permission.INTERNET",
             "android.permission.ACCESS_NETWORK_STATE",
@@ -301,6 +302,8 @@ class WidgetRemoteViewsTest {
             "android.permission.FOREGROUND_SERVICE",
             "android.permission.RECEIVE_BOOT_COMPLETED",
             "android.permission.WAKE_LOCK",
+            "android.permission.REQUEST_INSTALL_PACKAGES",
+            "android.permission.POST_NOTIFICATIONS",
             "com.deletehorizon.homewidget.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
         )
         assertTrue("unexpected permissions: $perms", perms.all { it in allowed })
