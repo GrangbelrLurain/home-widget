@@ -65,6 +65,10 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".widget.InstallStatusReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".ui.AgentDetailActivity"
             android:exported="false"
