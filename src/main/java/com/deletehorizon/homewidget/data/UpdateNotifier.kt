@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import com.deletehorizon.homewidget.R
 import com.deletehorizon.homewidget.ui.SettingsActivity
 
 /**
@@ -57,7 +58,7 @@ object UpdateNotifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(context.applicationInfo.icon)
+            .setSmallIcon(R.drawable.ic_update_notification)
             .setContentTitle("새 버전 사용 가능")
             .setContentText("홈 대시보드 v$version 업데이트가 있습니다.")
             .setContentIntent(pending)
