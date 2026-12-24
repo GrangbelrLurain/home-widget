@@ -1,6 +1,7 @@
 package com.deletehorizon.homewidget.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.deletehorizon.homewidget.pure.AppVersion
 import com.deletehorizon.homewidget.pure.ReleaseCandidate
 
@@ -138,6 +139,14 @@ class UpdateStateStore(context: Context) {
         if (!AppVersion.isNewer(known, installedVersionName)) {
             clearAvailable()
         }
+    }
+
+    fun registerChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     fun clearPendingSession() {

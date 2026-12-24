@@ -115,6 +115,20 @@ class SettingsActivity : AppCompatActivity() {
     private var updateInProgress: Boolean = false
     private var syncingUpdateSwitch: Boolean = false
 
+    /**
+     * Re-renders the update section whenever the persisted update state
+     * changes while this screen is resumed (e.g. an install outcome arrives
+     * by broadcast). Registered in onResume, removed in onPause. Renders do
+     * not loop: renderUpdateSection only writes back (via reconcile) when
+     * stale state actually changes, and the follow-up render is a no-op.
+     */
+    private val updateStateListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            if (!isFinishing && !isDestroyed) {
+                renderUpdateSection()
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
@@ -184,19 +198,33 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         if (intent?.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATE_SECTION, false) == true) {
-            settingsScroll.post {
-                settingsScroll.smoothScrollTo(0, sectionAppUpdate.top)
-            }
+            scrollToUpdateSection()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATE_SECTION, false)) {
+            scrollToUpdateSection()
+        }
+    }
+
+    private fun scrollToUpdateSection() {
+        settingsScroll.post {
+            settingsScroll.scrollTo(0, sectionAppUpdate.top)
         }
     }
 
     override fun onResume() {
         super.onResume()
         InstallForegroundTracker.isInForeground = true
+        updateStore().registerChangeListener(updateStateListener)
         renderUpdateSection()
     }
 
     override fun onPause() {
+        updateStore().unregisterChangeListener(updateStateListener)
         InstallForegroundTracker.isInForeground = false
         super.onPause()
     }
