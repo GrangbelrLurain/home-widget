@@ -11,33 +11,56 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings as AndroidSettings
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.deletehorizon.homewidget.R
+import com.deletehorizon.homewidget.data.ApkIdentityReader
+import com.deletehorizon.homewidget.data.AppInstaller
+import com.deletehorizon.homewidget.data.AppVersionInfo
 import com.deletehorizon.homewidget.data.CalendarInfo
 import com.deletehorizon.homewidget.data.DashboardClient
 import com.deletehorizon.homewidget.data.DeviceCalendarReader
 import com.deletehorizon.homewidget.data.FetchResult
+import com.deletehorizon.homewidget.data.GithubUpdateClient
+import com.deletehorizon.homewidget.data.InstallForegroundTracker
+import com.deletehorizon.homewidget.data.InstallStartResult
 import com.deletehorizon.homewidget.data.SettingsStore
 import com.deletehorizon.homewidget.data.TokenStore
+import com.deletehorizon.homewidget.data.UpdateCheckResult
+import com.deletehorizon.homewidget.data.UpdateDownloadOutcome
+import com.deletehorizon.homewidget.data.UpdateDownloader
+import com.deletehorizon.homewidget.data.UpdateNotifier
+import com.deletehorizon.homewidget.data.UpdateStateStore
 import com.deletehorizon.homewidget.pure.AgentTapType
+import com.deletehorizon.homewidget.pure.ApkVerifier
+import com.deletehorizon.homewidget.pure.AppVersion
 import com.deletehorizon.homewidget.pure.CITY_PRESETS
 import com.deletehorizon.homewidget.pure.DashboardParser
 import com.deletehorizon.homewidget.pure.Placement
 import com.deletehorizon.homewidget.pure.TextAlignmentSetting
 import com.deletehorizon.homewidget.pure.TextSizeSetting
+import com.deletehorizon.homewidget.pure.UpdateStateText
 import com.deletehorizon.homewidget.pure.UrlPolicy
 import com.deletehorizon.homewidget.pure.WidgetPrefs
+import com.deletehorizon.homewidget.widget.InstallStatusReceiver
 import com.deletehorizon.homewidget.widget.WidgetUpdater
 import com.deletehorizon.homewidget.work.WorkScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -76,6 +99,21 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var spinnerAgentApp: Spinner
     private lateinit var inputAgentUrl: EditText
     private lateinit var textSavedResult: TextView
+    private lateinit var settingsScroll: ScrollView
+    private lateinit var sectionAppUpdate: View
+    private lateinit var textInstalledVersion: TextView
+    private lateinit var textUpdateState: TextView
+    private lateinit var buttonCheckUpdate: Button
+    private lateinit var buttonInstallUpdate: Button
+    private lateinit var buttonInstallContinue: Button
+    private lateinit var progressUpdate: ProgressBar
+    private lateinit var textUpdateProgress: TextView
+    private lateinit var textUpdateMessage: TextView
+    private lateinit var switchAutoUpdate: Switch
+
+    private var updateJob: Job? = null
+    private var updateInProgress: Boolean = false
+    private var syncingUpdateSwitch: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,6 +159,46 @@ class SettingsActivity : AppCompatActivity() {
             requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQUEST_CALENDAR)
         }
         findViewById<Button>(R.id.button_save).setOnClickListener { save() }
+
+        // App update section. POST_NOTIFICATIONS is only ever requested from
+        // these taps, never at launch.
+        renderUpdateSection()
+        buttonCheckUpdate.setOnClickListener { checkForUpdate() }
+        buttonInstallUpdate.setOnClickListener { startUpdateInstall() }
+        buttonInstallContinue.setOnClickListener {
+            if (InstallStatusReceiver.launchPendingConfirm(this)) {
+                setUpdateMessage("설치 확인을 기다리는 중입니다.")
+                renderUpdateSection()
+            }
+        }
+        switchAutoUpdate.setOnCheckedChangeListener { _, isChecked ->
+            if (syncingUpdateSwitch) return@setOnCheckedChangeListener
+            val store = UpdateStateStore(this)
+            store.autoCheckEnabled = isChecked
+            if (isChecked) {
+                WorkScheduler.scheduleUpdateCheck(this)
+                maybeRequestNotificationPermission()
+            } else {
+                WorkScheduler.cancelUpdateCheck(this)
+            }
+        }
+
+        if (intent?.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATE_SECTION, false) == true) {
+            settingsScroll.post {
+                settingsScroll.smoothScrollTo(0, sectionAppUpdate.top)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        InstallForegroundTracker.isInForeground = true
+        renderUpdateSection()
+    }
+
+    override fun onPause() {
+        InstallForegroundTracker.isInForeground = false
+        super.onPause()
     }
 
     private fun bindViews() {
@@ -146,6 +224,17 @@ class SettingsActivity : AppCompatActivity() {
         spinnerAgentApp = findViewById(R.id.spinner_agent_app)
         inputAgentUrl = findViewById(R.id.input_agent_url)
         textSavedResult = findViewById(R.id.text_saved_result)
+        settingsScroll = findViewById(R.id.settings_scroll)
+        sectionAppUpdate = findViewById(R.id.section_app_update)
+        textInstalledVersion = findViewById(R.id.text_installed_version)
+        textUpdateState = findViewById(R.id.text_update_state)
+        buttonCheckUpdate = findViewById(R.id.button_check_update)
+        buttonInstallUpdate = findViewById(R.id.button_install_update)
+        buttonInstallContinue = findViewById(R.id.button_install_continue)
+        progressUpdate = findViewById(R.id.progress_update)
+        textUpdateProgress = findViewById(R.id.text_update_progress)
+        textUpdateMessage = findViewById(R.id.text_update_message)
+        switchAutoUpdate = findViewById(R.id.switch_auto_update)
     }
 
     private fun fillFrom(prefs: WidgetPrefs) {
@@ -251,6 +340,202 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateStore(): UpdateStateStore = UpdateStateStore(this)
+
+    private fun setUpdateMessage(message: String?) {
+        updateStore().installMessage = message
+        textUpdateMessage.text = message.orEmpty()
+    }
+
+    private fun renderUpdateSection() {
+        if (!::textInstalledVersion.isInitialized) return
+        val store = updateStore()
+        val installed = AppVersionInfo.installedVersionName(this)
+        store.reconcileWithInstalled(installed)
+        textInstalledVersion.text = "현재 버전: ${installed ?: "알 수 없음"}"
+        val available = store.availableVersion?.takeIf { AppVersion.isNewer(it, installed) }
+        textUpdateState.text = UpdateStateText.resolve(
+            availableVersion = available,
+            manualCheckFailed = store.lastManualCheckFailed,
+            hasCheckedSuccessfully = store.lastCheckedAtMillis > 0,
+        )
+        buttonInstallUpdate.visibility =
+            if (available != null && !updateInProgress) View.VISIBLE else View.GONE
+        buttonCheckUpdate.isEnabled = !updateInProgress
+        buttonInstallContinue.visibility =
+            if (store.pendingConfirmAvailable &&
+                InstallStatusReceiver.pendingConfirmIntent != null
+            ) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        if (switchAutoUpdate.isChecked != store.autoCheckEnabled) {
+            syncingUpdateSwitch = true
+            switchAutoUpdate.isChecked = store.autoCheckEnabled
+            syncingUpdateSwitch = false
+        }
+        textUpdateMessage.text = store.installMessage.orEmpty()
+    }
+
+    private fun maybeRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQUEST_NOTIFICATIONS,
+            )
+        }
+    }
+
+    private fun checkForUpdate() {
+        maybeRequestNotificationPermission()
+        updateStore().installMessage = null
+        updateInProgress = true
+        textUpdateState.text = "새 버전 확인 중…"
+        buttonCheckUpdate.isEnabled = false
+        buttonInstallUpdate.visibility = View.GONE
+        updateJob = lifecycleScope.launch {
+            val installed = AppVersionInfo.installedVersionName(this@SettingsActivity)
+            val client = GithubUpdateClient(
+                userAgent = GithubUpdateClient.userAgentFor(installed),
+            )
+            val result = withContext(Dispatchers.IO) {
+                client.fetchLatestRelease(installed)
+            }
+            val now = System.currentTimeMillis()
+            val store = updateStore()
+            when (result) {
+                is UpdateCheckResult.Available -> {
+                    store.saveAvailable(result.release, now)
+                    UpdateNotifier.notifyIfNewVersion(
+                        this@SettingsActivity,
+                        result.release.version,
+                    )
+                }
+                UpdateCheckResult.UpToDate, UpdateCheckResult.NoRelease -> {
+                    store.markCheckedUpToDate(now)
+                }
+                is UpdateCheckResult.Failed -> {
+                    store.markManualCheckFailed(now)
+                }
+            }
+            updateInProgress = false
+            renderUpdateSection()
+        }
+    }
+
+    private fun startUpdateInstall() {
+        val store = updateStore()
+        val installed = AppVersionInfo.installedVersionName(this)
+        store.reconcileWithInstalled(installed)
+        val candidate = store.knownCandidate()
+        if (candidate == null || !AppVersion.isNewer(candidate.version, installed)) {
+            checkForUpdate()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            setUpdateMessage(
+                "앱을 업데이트하려면 이 앱의 설치를 허용해야 합니다. " +
+                    "다음 설정 화면에서 허용한 뒤 돌아와 다시 눌러 주세요.",
+            )
+            try {
+                startActivity(
+                    Intent(
+                        AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            } catch (_: Exception) {
+                // Nothing can be launched; the explanation above stays visible.
+            }
+            return
+        }
+        maybeRequestNotificationPermission()
+        store.installMessage = null
+        updateInProgress = true
+        progressUpdate.visibility = View.VISIBLE
+        progressUpdate.isIndeterminate = true
+        textUpdateProgress.text = "다운로드 중…"
+        buttonCheckUpdate.isEnabled = false
+        buttonInstallUpdate.visibility = View.GONE
+
+        updateJob = lifecycleScope.launch {
+            try {
+                val client = GithubUpdateClient(
+                    userAgent = GithubUpdateClient.userAgentFor(installed),
+                )
+                val downloader = UpdateDownloader(client)
+                val outcome = withContext(Dispatchers.IO) {
+                    downloader.downloadAndVerify(
+                        candidate = candidate,
+                        cacheDir = cacheDir,
+                        onProgress = { downloaded, total ->
+                            runOnUiThread {
+                                if (total > 0) {
+                                    val percent = ((downloaded * 100) / total)
+                                        .coerceIn(0, 100).toInt()
+                                    progressUpdate.isIndeterminate = false
+                                    progressUpdate.progress = percent
+                                    textUpdateProgress.text = "다운로드 중… $percent%"
+                                } else {
+                                    textUpdateProgress.text = "다운로드 중…"
+                                }
+                            }
+                        },
+                        isCancelled = { updateJob?.isCancelled == true },
+                    )
+                }
+                when (outcome) {
+                    is UpdateDownloadOutcome.Failed -> {
+                        setUpdateMessage(UpdateDownloader.messageFor(outcome.reason))
+                    }
+                    is UpdateDownloadOutcome.Success -> {
+                        textUpdateProgress.text = "설치 확인 중…"
+                        val refusal = withContext(Dispatchers.IO) {
+                            ApkIdentityReader.verifyCandidate(
+                                this@SettingsActivity,
+                                outcome.file,
+                                candidate.version,
+                            )
+                        }
+                        if (refusal != null) {
+                            outcome.file.delete()
+                            setUpdateMessage(ApkVerifier.messageFor(refusal))
+                        } else {
+                            val started = withContext(Dispatchers.IO) {
+                                AppInstaller.install(this@SettingsActivity, outcome.file)
+                            }
+                            outcome.file.delete()
+                            when (started) {
+                                is InstallStartResult.Started -> {
+                                    setUpdateMessage("설치 확인을 기다리는 중입니다.")
+                                }
+                                is InstallStartResult.Failed -> {
+                                    setUpdateMessage(started.message)
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: CancellationException) {
+                runCatching { UpdateDownloader.tempFile(cacheDir).delete() }
+                throw CancellationException()
+            } finally {
+                updateInProgress = false
+                progressUpdate.visibility = View.GONE
+                textUpdateProgress.text = ""
+                if (!isFinishing && !isDestroyed) {
+                    renderUpdateSection()
+                }
+            }
+        }
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -259,6 +544,21 @@ class SettingsActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_CALENDAR) {
             rebuildCalendarList(SettingsStore(this).load())
+        } else if (requestCode == REQUEST_NOTIFICATIONS) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                val store = updateStore()
+                val installed = AppVersionInfo.installedVersionName(this)
+                val available = store.availableVersion
+                    ?.takeIf { AppVersion.isNewer(it, installed) }
+                if (available != null) {
+                    UpdateNotifier.notifyIfNewVersion(this, available)
+                }
+            } else {
+                // The section still shows any new version; only the
+                // notification itself is unavailable.
+                setUpdateMessage("알림 권한이 없어 새 버전 알림을 표시하지 않습니다.")
+            }
         }
     }
 
@@ -411,5 +711,6 @@ class SettingsActivity : AppCompatActivity() {
 
     companion object {
         private const val REQUEST_CALENDAR = 42
+        private const val REQUEST_NOTIFICATIONS = 43
     }
 }
