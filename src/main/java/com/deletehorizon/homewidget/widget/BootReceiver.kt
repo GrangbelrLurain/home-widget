@@ -3,7 +3,10 @@ package com.deletehorizon.homewidget.widget
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.app.NotificationManager
 import com.deletehorizon.homewidget.data.AppVersionInfo
+import com.deletehorizon.homewidget.data.UpdateDownloader
+import com.deletehorizon.homewidget.data.UpdateNotifier
 import com.deletehorizon.homewidget.data.UpdateStateStore
 import com.deletehorizon.homewidget.work.WorkScheduler
 
@@ -17,12 +20,22 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-                    // After an update the known release is no longer "new";
-                    // drop stale update-available state. scheduleAll below
+                    // The process was replaced by the update, so callbacks
+                    // (STATUS_SUCCESS) may never arrive: drop every trace of
+                    // the install that brought us here. scheduleAll below
                     // re-schedules the daily update check.
-                    UpdateStateStore(context).reconcileWithInstalled(
+                    val store = UpdateStateStore(context)
+                    store.reconcileWithInstalled(
                         AppVersionInfo.installedVersionName(context),
                     )
+                    store.installMessage = null
+                    store.clearPendingSession()
+                    InstallStatusReceiver.clearPendingConfirm()
+                    UpdateDownloader.cleanLeftovers(context.cacheDir)
+                    val notifications = context.getSystemService(
+                        Context.NOTIFICATION_SERVICE,
+                    ) as? NotificationManager
+                    notifications?.cancel(UpdateNotifier.NOTIFICATION_ID)
                 }
                 WorkScheduler.scheduleAll(context)
                 WidgetUpdater.updateAll(context)
