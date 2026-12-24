@@ -32,7 +32,6 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version_name }}
-      artifact_name: ${{ steps.prepare.outputs.artifact_name }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -301,12 +300,13 @@ jobs:
           sha256sum "$apk_name" > "$checksum_name"
           sha256sum -c "$checksum_name"
           printf 'apk_name=%s\n' "$apk_name" >> "$GITHUB_OUTPUT"
-          printf 'artifact_name=%s\n' "home-widget-${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Upload release artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.prepare.outputs.artifact_name }}
+          # Fixed name: GitHub drops job outputs that contain a secret's text,
+          # and the key alias may be part of the app name.
+          name: release-apk
           path: |
             ${{ steps.prepare.outputs.apk_name }}
             ${{ steps.prepare.outputs.apk_name }}.sha256
@@ -325,7 +325,7 @@ jobs:
       - name: Download release artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build.outputs.artifact_name }}
+          name: release-apk
           path: release-assets
 
       # Only the default workflow token is used here; there are no release
