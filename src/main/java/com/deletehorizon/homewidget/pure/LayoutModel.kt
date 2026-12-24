@@ -10,6 +10,8 @@ data class LayoutSpec(
     val showBotsLine: Boolean = true,
     /** Show the usage + 갱신 line (with the refresh button). */
     val showUsageLine: Boolean = true,
+    /** Show the second weather line (today's high/low + PM grades). */
+    val showWeatherDetail: Boolean = true,
     val widthDp: Double = 0.0,
     val heightDp: Double = 0.0,
 )
@@ -69,25 +71,52 @@ object LayoutModel {
             LayoutKind.COMPACT -> when {
                 heightDp < 80.0 -> LayoutSpec(
                     kind, scheduleRows = 0, showBotsLine = false, showUsageLine = false,
+                    showWeatherDetail = false,
                 )
                 heightDp < 150.0 -> LayoutSpec(
                     kind, scheduleRows = 1, showBotsLine = false, showUsageLine = false,
+                    showWeatherDetail = false,
                 )
                 else -> LayoutSpec(
                     kind, scheduleRows = 2, showBotsLine = true, showUsageLine = false,
+                    showWeatherDetail = heightDp >= 350.0,
                 )
             }
             // Cover screen: at most 3 schedule items in total, then "외 N개".
             LayoutKind.COVER -> when {
-                heightDp < 300.0 -> LayoutSpec(kind, scheduleRows = 1, showBotsLine = true, showUsageLine = false)
-                else -> LayoutSpec(kind, scheduleRows = 3, showBotsLine = true, showUsageLine = true)
+                heightDp < 300.0 -> LayoutSpec(
+                    kind, scheduleRows = 1, showBotsLine = true, showUsageLine = false,
+                    showWeatherDetail = false,
+                )
+                // The 300dp-high entry cannot also hold the detail line at its
+                // key size (it clips the usage line), so the detail line only
+                // joins from 350dp up; schedule rows stay at 3 from 300dp.
+                else -> LayoutSpec(
+                    kind, scheduleRows = 3, showBotsLine = true, showUsageLine = true,
+                    showWeatherDetail = heightDp >= 350.0,
+                )
             }
-            LayoutKind.TALL -> LayoutSpec(kind, scheduleRows = 3, showBotsLine = true, showUsageLine = true)
+            LayoutKind.TALL -> LayoutSpec(
+                kind, scheduleRows = 3, showBotsLine = true, showUsageLine = true,
+                showWeatherDetail = true,
+            )
             LayoutKind.UNFOLDED -> when {
-                heightDp < 350.0 -> LayoutSpec(kind, scheduleRows = 3, showBotsLine = true, showUsageLine = true)
-                heightDp < 550.0 -> LayoutSpec(kind, scheduleRows = 5, showBotsLine = true, showUsageLine = true)
-                heightDp < 700.0 -> LayoutSpec(kind, scheduleRows = 6, showBotsLine = true, showUsageLine = true)
-                else -> LayoutSpec(kind, scheduleRows = 7, showBotsLine = true, showUsageLine = true)
+                heightDp < 350.0 -> LayoutSpec(
+                    kind, scheduleRows = 3, showBotsLine = true, showUsageLine = true,
+                    showWeatherDetail = false,
+                )
+                heightDp < 550.0 -> LayoutSpec(
+                    kind, scheduleRows = 5, showBotsLine = true, showUsageLine = true,
+                    showWeatherDetail = true,
+                )
+                heightDp < 700.0 -> LayoutSpec(
+                    kind, scheduleRows = 6, showBotsLine = true, showUsageLine = true,
+                    showWeatherDetail = true,
+                )
+                else -> LayoutSpec(
+                    kind, scheduleRows = 7, showBotsLine = true, showUsageLine = true,
+                    showWeatherDetail = true,
+                )
             }
         }
         return adjustForFontScale(spec.copy(widthDp = widthDp, heightDp = heightDp), fontScale)
@@ -95,8 +124,9 @@ object LayoutModel {
 
     /**
      * At large font scales, scale the schedule item count down so entries still
-     * fit at their key size; short entries also lose the usage line, then the
-     * bots line.
+     * fit at their key size; short entries also lose the weather detail line,
+     * then the usage line, then the bots line. At normal font scale nothing is
+     * dropped, so schedule rows on entries 300dp high and up are unchanged.
      */
     fun adjustForFontScale(spec: LayoutSpec, fontScale: Float): LayoutSpec =
         if (fontScale > 1.15f) {
@@ -108,6 +138,9 @@ object LayoutModel {
                 scheduleRows = if (spec.heightDp in 1.0..150.0) 0 else scaledRows,
                 showUsageLine = spec.showUsageLine && !short,
                 showBotsLine = spec.showBotsLine && spec.heightDp !in 1.0..200.0,
+                // Keep the detail line only where the extra line still fits.
+                showWeatherDetail = spec.showWeatherDetail &&
+                    spec.heightDp !in 1.0..<450.0,
             )
         } else {
             spec

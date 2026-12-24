@@ -188,7 +188,10 @@ object WidgetRenderer {
         // Schedule rows stay left-aligned (time column next to its title) even
         // in the right-hand unfolded column.
         val scheduleGravity = if (unfoldedCenter) Gravity.START else prefGravity
-        val leftIds = listOf(R.id.text_clock, R.id.text_banner, R.id.text_weather_main, R.id.text_attribution)
+        val leftIds = listOf(
+            R.id.text_clock, R.id.text_banner, R.id.text_weather_main,
+            R.id.text_weather_detail, R.id.text_attribution,
+        )
         for (id in leftIds) applyGravity(id, leftGravity)
         for (i in 1..15) {
             scheduleTimeId(i)?.let { applyGravity(it, scheduleGravity) }
@@ -213,6 +216,7 @@ object WidgetRenderer {
         }
         setSize(R.id.text_clock, dateSp * scale)
         setSize(R.id.text_weather_main, bodySp * scale)
+        setSize(R.id.text_weather_detail, bodySp * scale)
         setSize(R.id.text_banner, 13.5f * scale)
         setSize(R.id.text_attribution, 13f * scale)
 
@@ -220,6 +224,8 @@ object WidgetRenderer {
 
         // ---- Date + status + weather (one line) ----
         rv.setViewVisibility(R.id.section_date_weather, if (prefs.showDateWeather) View.VISIBLE else View.GONE)
+        // Default gone; only shown with the weather row below when it has content.
+        setVis(R.id.text_weather_detail, View.GONE)
         if (prefs.showDateWeather) {
             // Date only (largest text); the midnight alarm re-renders it daily.
             setText(R.id.text_clock, Format.dateHeader(model.now))
@@ -240,6 +246,10 @@ object WidgetRenderer {
                     )
                 }
             }
+            // Weather detail line (today's high/low + PM grades) follows the
+            // weather row and is additionally hidden on entries too short to
+            // hold it (see LayoutModel.spec.showWeatherDetail).
+            setVis(R.id.text_weather_detail, View.GONE)
             // Weather line hidden entirely when unconfigured/unauthorized, on
             // the tiniest entries, and where the attribution cannot fit next
             // to it (below 200dp wide the licence link would be clipped, so
@@ -253,6 +263,11 @@ object WidgetRenderer {
                 val weather = model.dashboard?.weather
                 if (weather != null) {
                     setText(R.id.text_weather_main, Format.weatherLine(weather, prefs.locationLabel))
+                    val detailText = Format.weatherDetailLine(weather)
+                    if (spec.showWeatherDetail && detailText != null) {
+                        setVis(R.id.text_weather_detail, View.VISIBLE)
+                        setText(R.id.text_weather_detail, detailText)
+                    }
                     rv.setViewVisibility(R.id.image_weather, View.VISIBLE)
                     rv.setImageViewResource(R.id.image_weather, weatherIconRes(weather.code, weather.isDay))
                     // Attribution directly after the place, with its shadow
@@ -279,6 +294,7 @@ object WidgetRenderer {
                     WidgetIntents.activityOrNull(context, WidgetIntents.weatherIntent(context), codeBase + 2)
                 rv.setOnClickPendingIntent(R.id.image_weather, weatherPending)
                 rv.setOnClickPendingIntent(R.id.text_weather_main, weatherPending)
+                rv.setOnClickPendingIntent(R.id.text_weather_detail, weatherPending)
             }
         }
 

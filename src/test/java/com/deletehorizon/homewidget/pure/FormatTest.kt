@@ -140,6 +140,95 @@ class FormatTest {
         assertEquals("3° 흐림 · 서울", Format.weatherLine(w, "서울"))
     }
 
+    private fun detailWeather(
+        maxC: Double? = 15.0,
+        minC: Double? = 3.0,
+        pm10: PmGrade? = PmGrade.MODERATE,
+        pm25: PmGrade? = PmGrade.GOOD,
+    ) = WeatherInfo(
+        temperatureC = 10.0, code = 0, todayMaxC = maxC, todayMinC = minC,
+        pm10Grade = pm10, pm25Grade = pm25,
+    )
+
+    @Test
+    fun weatherDetailLineFull() {
+        assertEquals(
+            "최고 15° 최저 3° · 미세 보통 · 초미세 좋음",
+            Format.weatherDetailLine(detailWeather()),
+        )
+    }
+
+    @Test
+    fun weatherDetailLineOmitsEachMissingPart() {
+        assertEquals(
+            "최저 3° · 미세 보통 · 초미세 좋음",
+            Format.weatherDetailLine(detailWeather(maxC = null)),
+        )
+        assertEquals(
+            "최고 15° · 미세 보통 · 초미세 좋음",
+            Format.weatherDetailLine(detailWeather(minC = null)),
+        )
+        assertEquals(
+            "최고 15° 최저 3° · 초미세 좋음",
+            Format.weatherDetailLine(detailWeather(pm10 = null)),
+        )
+        assertEquals(
+            "최고 15° 최저 3° · 미세 보통",
+            Format.weatherDetailLine(detailWeather(pm25 = null)),
+        )
+        assertEquals(
+            "최고 15° 최저 3°",
+            Format.weatherDetailLine(detailWeather(pm10 = null, pm25 = null)),
+        )
+        assertEquals(
+            "미세 보통",
+            Format.weatherDetailLine(detailWeather(maxC = null, minC = null, pm25 = null)),
+        )
+        assertEquals(
+            "초미세 좋음",
+            Format.weatherDetailLine(detailWeather(maxC = null, minC = null, pm10 = null)),
+        )
+    }
+
+    @Test
+    fun weatherDetailLineNullWhenNothingAvailable() {
+        assertEquals(
+            null,
+            Format.weatherDetailLine(
+                detailWeather(maxC = null, minC = null, pm10 = null, pm25 = null),
+            ),
+        )
+    }
+
+    @Test
+    fun weatherDetailLineNegativeTempsAndRounding() {
+        assertEquals(
+            "최고 -2° 최저 -10°",
+            Format.weatherDetailLine(
+                detailWeather(maxC = -2.4, minC = -9.6, pm10 = null, pm25 = null),
+            ),
+        )
+    }
+
+    @Test
+    fun weatherDetailLineBadGradePrefix() {
+        assertEquals(
+            "⚠ 최고 15° 최저 3° · 미세 나쁨 · 초미세 좋음",
+            Format.weatherDetailLine(detailWeather(pm10 = PmGrade.BAD)),
+        )
+        assertEquals(
+            "⚠ 최고 15° 최저 3° · 미세 보통 · 초미세 매우나쁨",
+            Format.weatherDetailLine(detailWeather(pm25 = PmGrade.VERY_BAD)),
+        )
+        // GOOD/MODERATE never get the prefix (also covered by the full line).
+        assertEquals(
+            "⚠ 미세 나쁨",
+            Format.weatherDetailLine(
+                detailWeather(maxC = null, minC = null, pm10 = PmGrade.BAD, pm25 = null),
+            ),
+        )
+    }
+
     @Test
     fun agentsSummaryTwoLinesFresh() {
         val now = Instant.parse("2026-12-23T01:00:00Z") // 10:00 KST

@@ -235,6 +235,7 @@ class WidgetRemoteViewsTest {
         assertTrue(texts.any { it.trim() == "12월 23일 수요일" })
         assertTrue(texts.none { it.contains("오전 10:00") })
         assertTrue(texts.any { it.contains("12° 비 · 서울") })
+        assertTrue(texts.any { it.trim() == "최고 15° 최저 8° · 미세 보통 · 초미세 보통" })
         assertEquals(1, texts.count { it.trim() == "Open-Meteo" })
         assertTrue(texts.none { it.contains("미세먼지") })
         // Grouped schedule: day headers, max 3 items, exact overflow count.
@@ -576,6 +577,94 @@ class WidgetRemoteViewsTest {
     fun compactWidthHidesWholeWeatherLineWithAttribution() {
         val view = applySpec(LayoutModel.specForSize(180.0, 110.0), 180, 110)
         assertEquals(View.GONE, view.findViewById<View>(R.id.row_weather).visibility)
+        assertEquals(View.GONE, view.findViewById<View>(R.id.text_weather_detail).visibility)
+    }
+
+    @Test
+    fun weatherDetailLinePresentInCoverTallAndUnfoldedWithShadow() {
+        val cases = listOf(
+            Triple(LayoutKind.COVER, 380, 420),
+            Triple(LayoutKind.TALL, 400, 820),
+            Triple(LayoutKind.UNFOLDED, 740, 800),
+        )
+        for ((kind, w, h) in cases) {
+            val view = applyAt(kind, w, h)
+            val detail = view.findViewById<TextView>(R.id.text_weather_detail)
+            val shadow = view.findViewById<TextView>(R.id.text_weather_detail_shadow)
+            assertEquals("kind=$kind", View.VISIBLE, detail.visibility)
+            assertEquals(
+                "kind=$kind",
+                "최고 15° 최저 8° · 미세 보통 · 초미세 보통",
+                detail.text.toString(),
+            )
+            assertEquals("kind=$kind shadow text", detail.text.toString(), shadow.text.toString())
+            assertEquals("kind=$kind shadow visibility", View.VISIBLE, shadow.visibility)
+            assertEquals(
+                "kind=$kind main",
+                View.VISIBLE,
+                view.findViewById<View>(R.id.text_weather_main).visibility,
+            )
+        }
+    }
+
+    @Test
+    fun weatherDetailLineHiddenWhenUnconfiguredUnauthorizedOrTooShort() {
+        val base = WidgetFixtures.model()
+        // Unconfigured / unauthorized: the whole weather row is gone.
+        for (status in listOf(
+            com.deletehorizon.homewidget.pure.FetchStatus.NOT_CONFIGURED,
+            com.deletehorizon.homewidget.pure.FetchStatus.UNAUTHORIZED,
+        )) {
+            val view = applySpec(
+                LayoutModel.specForSize(300.0, 650.0), 360, 700,
+                modelOverride = base.copy(status = status),
+            )
+            assertEquals("status=$status", View.GONE, view.findViewById<View>(R.id.row_weather).visibility)
+            assertEquals(
+                "status=$status",
+                View.GONE,
+                view.findViewById<View>(R.id.text_weather_detail).visibility,
+            )
+            assertEquals(
+                "status=$status shadow",
+                View.GONE,
+                view.findViewById<View>(R.id.text_weather_detail_shadow).visibility,
+            )
+        }
+        // Too short to hold it: weather row stays, detail line goes.
+        val shortView = applySpec(LayoutModel.specForSize(300.0, 200.0), 300, 200)
+        assertEquals(
+            View.VISIBLE,
+            shortView.findViewById<View>(R.id.text_weather_main).visibility,
+        )
+        assertEquals(
+            View.GONE,
+            shortView.findViewById<View>(R.id.text_weather_detail).visibility,
+        )
+        assertEquals(
+            View.GONE,
+            shortView.findViewById<View>(R.id.text_weather_detail_shadow).visibility,
+        )
+    }
+
+    @Test
+    fun weatherDetailLineHiddenWhenNoDetailData() {
+        val base = WidgetFixtures.model()
+        val bareWeather = base.dashboard?.weather?.copy(
+            todayMinC = null, todayMaxC = null, pm10Grade = null, pm25Grade = null,
+        )
+        val model = base.copy(dashboard = base.dashboard?.copy(weather = bareWeather))
+        val view = applySpec(
+            LayoutModel.specForSize(300.0, 650.0), 360, 700, modelOverride = model,
+        )
+        assertEquals(
+            View.VISIBLE,
+            view.findViewById<View>(R.id.text_weather_main).visibility,
+        )
+        assertEquals(
+            View.GONE,
+            view.findViewById<View>(R.id.text_weather_detail).visibility,
+        )
     }
 
     @Test

@@ -70,6 +70,51 @@ class LayoutAndUrlTest {
     }
 
     @Test
+    fun weatherDetailShownOnlyOnEntriesTallEnoughAtNormalFontScale() {
+        assertFalse(LayoutModel.specForSize(110.0, 55.0).showWeatherDetail)
+        assertFalse(LayoutModel.specForSize(110.0, 110.0).showWeatherDetail)
+        assertFalse(LayoutModel.specForSize(110.0, 200.0).showWeatherDetail)
+        assertFalse(LayoutModel.specForSize(300.0, 200.0).showWeatherDetail)
+        assertFalse(LayoutModel.specForSize(600.0, 250.0).showWeatherDetail)
+        // The 300dp-high cover entry is too short for the extra line at its key size.
+        assertFalse(LayoutModel.specForSize(300.0, 300.0).showWeatherDetail)
+        assertTrue(LayoutModel.specForSize(380.0, 420.0).showWeatherDetail)
+        assertTrue(LayoutModel.specForSize(600.0, 400.0).showWeatherDetail)
+        assertTrue(LayoutModel.specForSize(300.0, 450.0).showWeatherDetail)
+        assertTrue(LayoutModel.specForSize(600.0, 700.0).showWeatherDetail)
+    }
+
+    @Test
+    fun weatherDetailDroppedAtLargeFontScaleOnShorterEntries() {
+        assertFalse(LayoutModel.specForSize(300.0, 300.0, fontScale = 1.3f).showWeatherDetail)
+        assertFalse(LayoutModel.specForSize(600.0, 400.0, fontScale = 1.3f).showWeatherDetail)
+        assertTrue(LayoutModel.specForSize(300.0, 450.0, fontScale = 1.3f).showWeatherDetail)
+        assertTrue(LayoutModel.specForSize(600.0, 700.0, fontScale = 1.3f).showWeatherDetail)
+    }
+
+    @Test
+    fun scheduleRowsAtNormalFontScaleUnchangedOnEntries300dpAndUp() {
+        // The detail line must not cost schedule rows at normal font scale.
+        val expected = mapOf(
+            (300.0 to 300.0) to 3,
+            (300.0 to 450.0) to 3,
+            (300.0 to 650.0) to 3,
+            (600.0 to 400.0) to 5,
+            (600.0 to 550.0) to 6,
+            (600.0 to 700.0) to 7,
+            (600.0 to 800.0) to 7,
+        )
+        for (entry in expected) {
+            val size = entry.key
+            assertEquals(
+                "spec ${size.first}x${size.second}",
+                entry.value,
+                LayoutModel.specForSize(size.first, size.second).scheduleRows,
+            )
+        }
+    }
+
+    @Test
     fun onlyHttpsUrlsOnConfiguredHostAreAllowed() {
         val base = "https://home-lab.example.com"
         assertTrue(UrlPolicy.isAllowedServerUrl("https://home-lab.example.com/trips/1", base))

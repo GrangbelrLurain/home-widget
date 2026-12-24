@@ -20,17 +20,6 @@ object Format {
 
     fun dateHeader(now: Instant): String = now.atZone(KST).format(dateFmt)
 
-    private val dateTimeFmt: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("M월 d일 E요일 a h:mm", Locale.KOREAN)
-
-    /** Initial TextClock text (the clock itself refreshes it once attached). */
-    fun dateTimeHeader(now: Instant): String = now.atZone(KST).format(dateTimeFmt)
-
-    private val dateTimeShortFmt: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("E요일 a h:mm", Locale.KOREAN)
-
-    fun dateTimeHeaderShort(now: Instant): String = now.atZone(KST).format(dateTimeShortFmt)
-
     fun clockLabel(instant: Instant): String = instant.atZone(KST).format(clockFmt)
 
     fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
@@ -184,6 +173,26 @@ object Format {
 
     fun weatherLine(w: WeatherInfo, placeLabel: String): String =
         "${tempLabel(w.temperatureC)} ${weatherConditionKo(w.code)} · $placeLabel"
+
+    /**
+     * Second weather line: today's high/low and PM grades, e.g.
+     * "최고 15° 최저 3° · 미세 보통 · 초미세 좋음". Missing parts are omitted
+     * entirely (no "정보 없음", no dangling separators); null when nothing is
+     * available. Prefixed with "⚠ " when either grade is BAD or VERY_BAD.
+     */
+    fun weatherDetailLine(w: WeatherInfo): String? {
+        val parts = mutableListOf<String>()
+        val temps = mutableListOf<String>()
+        w.todayMaxC?.let { temps += "최고 ${it.roundToInt()}°" }
+        w.todayMinC?.let { temps += "최저 ${it.roundToInt()}°" }
+        if (temps.isNotEmpty()) parts += temps.joinToString(" ")
+        w.pm10Grade?.let { parts += "미세 ${gradeLabel(it)}" }
+        w.pm25Grade?.let { parts += "초미세 ${gradeLabel(it)}" }
+        if (parts.isEmpty()) return null
+        val bad = w.pm10Grade == PmGrade.BAD || w.pm10Grade == PmGrade.VERY_BAD ||
+            w.pm25Grade == PmGrade.BAD || w.pm25Grade == PmGrade.VERY_BAD
+        return (if (bad) "⚠ " else "") + parts.joinToString(" · ")
+    }
 
     data class AgentLines(
         val botsLine: String?,
