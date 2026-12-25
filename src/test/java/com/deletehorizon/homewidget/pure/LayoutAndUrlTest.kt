@@ -53,7 +53,7 @@ class LayoutAndUrlTest {
     @Test
     fun specsDeriveSectionFlagsFromHeight() {
         // Schedule rows are no longer a fixed cap in the spec; they are derived
-        // from the remaining height by scheduleRowBudget (tested below).
+        // from the remaining height by scheduleAvailableHeightDp (tested below).
         assertFalse(LayoutModel.specForSize(110.0, 55.0).showWeatherDetail)
         assertFalse(LayoutModel.specForSize(110.0, 110.0).showWeatherDetail)
     }
@@ -65,6 +65,8 @@ class LayoutAndUrlTest {
         textSize: TextSizeSetting = TextSizeSetting.NORMAL,
         marginDp: Int = 20,
         showDateWeather: Boolean = true,
+        showSchedule: Boolean = true,
+        appRowVisible: Boolean = false,
         weatherDetailVisible: Boolean = heightDp >= 350.0,
     ) = LayoutModel.ScheduleSpaceInput(
         kind = LayoutModel.kindForSize(widthDp, heightDp),
@@ -73,86 +75,119 @@ class LayoutAndUrlTest {
         fontScale = fontScale,
         textSize = textSize,
         marginDp = marginDp,
+        showSchedule = showSchedule,
         showDateWeather = showDateWeather,
         weatherRowVisible = showDateWeather && widthDp >= 200.0 && heightDp > 79.0,
         weatherDetailVisible = weatherDetailVisible,
+        appRowVisible = appRowVisible,
     )
 
     @Test
-    fun scheduleRowBudgetGrowsWithHeightAndCapsAtSlots() {
-        val at300 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 300.0))
-        val at500 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 500.0))
-        val at700 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 700.0))
-        val at840 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 840.0))
-        assertTrue("300dp budget=$at300", at300 in 1..10)
-        assertTrue("500dp budget=$at500 should exceed 300dp", at500 > at300)
-        assertTrue("700dp budget=$at700 should exceed 500dp", at700 > at500)
-        // A long cover screen holds a full multi-day list (21 items + headers).
-        assertTrue("840dp budget=$at840", at840 >= 25)
+    fun scheduleAvailableHeightGrowsWithHeight() {
+        val at300 = LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, 300.0))
+        val at500 = LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, 500.0))
+        val at700 = LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, 700.0))
+        val at840 = LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, 840.0))
+        assertTrue("300dp available=$at300", at300 in 50.0..250.0)
+        assertTrue("500dp available=$at500 should exceed 300dp", at500 > at300)
+        assertTrue("700dp available=$at700 should exceed 500dp", at700 > at500)
+        // A long cover screen leaves room for a full multi-day list.
+        assertTrue("840dp available=$at840", at840 >= 600.0)
+        // The tiniest entry leaves only 14dp after the fixed lines: less than
+        // one header (24.5dp), so no schedule row can fit there.
+        assertEquals(14.0, LayoutModel.scheduleAvailableHeightDp(spaceInput(110.0, 55.0)), 0.001)
         assertEquals(
-            LayoutModel.MAX_SCHEDULE_SLOTS,
-            LayoutModel.scheduleRowBudget(spaceInput(360.0, 2000.0)),
-        )
-        assertEquals(0, LayoutModel.scheduleRowBudget(spaceInput(110.0, 55.0)))
-        assertEquals(
-            0,
-            LayoutModel.scheduleRowBudget(
-                spaceInput(360.0, 700.0).copy(showSchedule = false),
+            0.0,
+            LayoutModel.scheduleAvailableHeightDp(
+                spaceInput(360.0, 700.0, showSchedule = false),
             ),
+            0.001,
         )
     }
 
     @Test
-    fun scheduleRowBudgetShrinksWithLargerText() {
+    fun scheduleAvailableHeightChargesBottomAppRowOnSingleColumnOnly() {
+        val withoutRow = LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, 500.0))
+        val withRow = LayoutModel.scheduleAvailableHeightDp(
+            spaceInput(360.0, 500.0, appRowVisible = true),
+        )
+        assertEquals(
+            LayoutModel.APP_ROW_TOTAL_DP,
+            withoutRow - withRow,
+            0.001,
+        )
+        // Unfolded: the row lives in the left column, schedule untouched.
+        val unfoldedWithout = LayoutModel.scheduleAvailableHeightDp(spaceInput(750.0, 700.0))
+        val unfoldedWith = LayoutModel.scheduleAvailableHeightDp(
+            spaceInput(750.0, 700.0, appRowVisible = true),
+        )
+        assertEquals(unfoldedWithout, unfoldedWith, 0.001)
+    }
+
+    @Test
+    fun scheduleAvailableHeightShrinksWithLargerText() {
+        // Larger text makes the fixed date section taller (less available
+        // height) and every schedule row taller (see scheduleRowHeights), so
+        // both effects shrink what fits. The row-height side is asserted
+        // directly here too.
         val h = 700.0
-        val small = LayoutModel.scheduleRowBudget(
+        val small = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(360.0, h, textSize = TextSizeSetting.SMALL),
         )
-        val normal = LayoutModel.scheduleRowBudget(
+        val normal = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(360.0, h, textSize = TextSizeSetting.NORMAL),
         )
-        val large = LayoutModel.scheduleRowBudget(
+        val large = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(360.0, h, textSize = TextSizeSetting.LARGE),
         )
-        val font13 = LayoutModel.scheduleRowBudget(spaceInput(360.0, h, fontScale = 1.3f))
-        val largeFont13 = LayoutModel.scheduleRowBudget(
+        val font13 = LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, h, fontScale = 1.3f))
+        val largeFont13 = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(360.0, h, fontScale = 1.3f, textSize = TextSizeSetting.LARGE),
         )
         assertTrue("SMALL=$small NORMAL=$normal", small > normal)
         assertTrue("NORMAL=$normal LARGE=$large", normal > large)
         assertTrue("fontScale1.3=$font13 NORMAL=$normal", font13 < normal)
         assertTrue("large+1.3=$largeFont13 font1.3=$font13", largeFont13 < font13)
+        fun itemDp(input: LayoutModel.ScheduleSpaceInput) =
+            LayoutModel.scheduleRowHeights(input).itemDp
+        assertTrue(itemDp(spaceInput(360.0, h, textSize = TextSizeSetting.SMALL)) < itemDp(spaceInput(360.0, h)))
+        assertTrue(itemDp(spaceInput(360.0, h, fontScale = 1.3f)) > itemDp(spaceInput(360.0, h)))
+        // The enlarged next row is charged above a normal item row.
+        val heights = LayoutModel.scheduleRowHeights(spaceInput(360.0, h))
+        assertTrue("next=${heights.nextItemDp} item=${heights.itemDp}", heights.nextItemDp > heights.itemDp)
+        assertEquals(8.0, heights.headerGapDp, 0.001)
     }
 
     @Test
-    fun scheduleRowBudgetUsesHeightFreedByHiddenSections() {
+    fun scheduleAvailableHeightUsesHeightFreedByHiddenSections() {
         val h = 700.0
-        val withDetail = LayoutModel.scheduleRowBudget(
+        val withDetail = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(360.0, h, weatherDetailVisible = true),
         )
-        val withoutDetail = LayoutModel.scheduleRowBudget(
+        val withoutDetail = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(360.0, h, weatherDetailVisible = false),
         )
         assertTrue("no-detail=$withoutDetail with-detail=$withDetail", withoutDetail >= withDetail)
-        val withoutDate = LayoutModel.scheduleRowBudget(
+        val withoutDate = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(360.0, h, showDateWeather = false, weatherDetailVisible = false),
         )
         assertTrue("no-date=$withoutDate with-date=$withDetail", withoutDate > withDetail)
         // Wider margin leaves less room.
-        val wideMargin = LayoutModel.scheduleRowBudget(spaceInput(360.0, h, marginDp = 32))
+        val wideMargin = LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, h, marginDp = 32))
         assertTrue("margin32=$wideMargin margin20=$withDetail", wideMargin < withDetail)
     }
 
     @Test
-    fun scheduleRowBudgetUnfoldedUsesOnlyScheduleColumn() {
-        val withLeft = LayoutModel.scheduleRowBudget(
+    fun scheduleAvailableHeightUnfoldedUsesOnlyScheduleColumn() {
+        val withLeft = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(750.0, 700.0),
         )
-        val withoutLeft = LayoutModel.scheduleRowBudget(
+        val withoutLeft = LayoutModel.scheduleAvailableHeightDp(
             spaceInput(750.0, 700.0, weatherDetailVisible = false),
         )
-        assertEquals(withLeft, withoutLeft)
-        assertTrue("unfolded 750x700 budget=$withLeft", withLeft >= 20)
+        assertEquals(withLeft, withoutLeft, 0.001)
+        // Only margins (2x20dp) and the schedule section margin (10dp) charged.
+        assertEquals(650.0, withLeft, 0.001)
     }
 
     private fun appInput(
@@ -160,15 +195,17 @@ class LayoutAndUrlTest {
         heightDp: Double,
         enabled: Boolean = true,
         selectedCount: Int = 6,
+        showSchedule: Boolean = true,
         fontScale: Float = 1f,
         textSize: TextSizeSetting = TextSizeSetting.NORMAL,
-    ) = LayoutModel.AppColumnInput(
+    ) = LayoutModel.AppRowInput(
         kind = LayoutModel.kindForSize(widthDp, heightDp),
         widthDp = widthDp,
         heightDp = heightDp,
         fontScale = fontScale,
         textSize = textSize,
         enabled = enabled,
+        showSchedule = showSchedule,
         weatherRowVisible = heightDp > 79.0,
         weatherDetailVisible = heightDp >= 350.0,
         selectedCount = selectedCount,
@@ -176,43 +213,82 @@ class LayoutAndUrlTest {
 
     @Test
     fun appShortcutsPlanWidthToggleAndHeight() {
-        // Width gate and the user toggle.
+        // Width gate (299 hides, 300 shows with cells >= 44dp) and the toggle.
         assertEquals(
-            LayoutModel.AppColumnPlan(false, 0),
-            LayoutModel.appShortcutsPlan(appInput(299.0, 700.0)),
+            LayoutModel.AppRowPlan(false, 0),
+            LayoutModel.appShortcutsPlan(appInput(299.0, 840.0)),
         )
         assertEquals(
-            LayoutModel.AppColumnPlan(false, 0),
-            LayoutModel.appShortcutsPlan(appInput(360.0, 700.0, enabled = false)),
+            LayoutModel.AppRowPlan(false, 0),
+            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, enabled = false)),
         )
-        // Tall widgets fit all six icons; short ones shrink the count but the
-        // plan stays visible (the 전체 앱 button remains).
+        // 300dp wide: row width 300-40=260dp fits 5 cells (>=44dp each), so
+        // at most 4 app icons plus the always-present all-apps cell.
         assertEquals(
-            LayoutModel.AppColumnPlan(true, 6),
+            LayoutModel.AppRowPlan(true, 4),
+            LayoutModel.appShortcutsPlan(appInput(300.0, 840.0)),
+        )
+        // 360dp wide: 320dp row fits 7 cells, all six icons show.
+        assertEquals(
+            LayoutModel.AppRowPlan(true, 6),
             LayoutModel.appShortcutsPlan(appInput(360.0, 840.0)),
         )
         val at500 = LayoutModel.appShortcutsPlan(appInput(360.0, 500.0))
-        assertEquals(LayoutModel.AppColumnPlan(true, 6), at500)
-        val at300 = LayoutModel.appShortcutsPlan(appInput(360.0, 300.0))
-        assertTrue("300dp plan=$at300", at300.visible && at300.iconCount < at500.iconCount)
-        // Nothing selected: button only.
+        assertEquals(LayoutModel.AppRowPlan(true, 6), at500)
         assertEquals(
-            LayoutModel.AppColumnPlan(true, 0),
+            LayoutModel.AppRowPlan(true, 6),
+            LayoutModel.appShortcutsPlan(appInput(360.0, 300.0)),
+        )
+        // Short heights: the row hides when fixed lines + row + 3 schedule
+        // rows do not fit (360x230 needs ~230.5dp; 360x260 fits).
+        assertEquals(
+            LayoutModel.AppRowPlan(false, 0),
+            LayoutModel.appShortcutsPlan(appInput(360.0, 230.0)),
+        )
+        assertEquals(
+            LayoutModel.AppRowPlan(false, 0),
+            LayoutModel.appShortcutsPlan(appInput(360.0, 200.0)),
+        )
+        assertTrue(LayoutModel.appShortcutsPlan(appInput(360.0, 260.0)).visible)
+        // With the schedule off, only fixed lines + the row must fit.
+        assertEquals(
+            LayoutModel.AppRowPlan(true, 6),
+            LayoutModel.appShortcutsPlan(appInput(360.0, 200.0, showSchedule = false)),
+        )
+        // Nothing selected: the all-apps cell alone shows.
+        assertEquals(
+            LayoutModel.AppRowPlan(true, 0),
             LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 0)),
         )
-        // Fewer selected than slots.
+        // Fewer selected than the width allows.
         assertEquals(
-            2,
-            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 2)).iconCount,
+            3,
+            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 3)).iconCount,
         )
-        // Larger text prices the date section taller, so fewer icons fit.
+        assertEquals(
+            0,
+            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 0)).iconCount,
+        )
+        // Unfolded widths are measured on the left column (44% of the inner
+        // width): 600dp fits 4 icons, 750dp fits all 6.
+        assertEquals(
+            LayoutModel.AppRowPlan(true, 4),
+            LayoutModel.appShortcutsPlan(appInput(600.0, 700.0)),
+        )
+        assertEquals(
+            LayoutModel.AppRowPlan(true, 6),
+            LayoutModel.appShortcutsPlan(appInput(750.0, 700.0)),
+        )
+        // Larger text no longer shrinks the icon count (that is width-driven
+        // now); it can only hide the row at short heights.
         val largeText = LayoutModel.appShortcutsPlan(
             appInput(360.0, 500.0, fontScale = 1.3f, textSize = TextSizeSetting.LARGE),
         )
-        assertTrue("large=$largeText normal=$at500", largeText.iconCount <= at500.iconCount)
-        // Unfolded: the left date/weather column does not compete.
-        val unfolded = LayoutModel.appShortcutsPlan(appInput(750.0, 700.0))
-        assertEquals(LayoutModel.AppColumnPlan(true, 6), unfolded)
+        assertEquals(at500, largeText)
+        assertTrue(LayoutModel.appShortcutsPlan(appInput(360.0, 260.0)).visible)
+        assertFalse(
+            LayoutModel.appShortcutsPlan(appInput(360.0, 260.0, fontScale = 1.3f)).visible,
+        )
     }
 
     @Test

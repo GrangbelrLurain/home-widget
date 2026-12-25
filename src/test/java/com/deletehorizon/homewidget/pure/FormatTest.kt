@@ -175,6 +175,127 @@ class FormatTest {
     }
 
     @Test
+    fun dayLabelsTodayTomorrowDayAfterAndLater() {
+        val today = java.time.LocalDate.of(2026, 12, 25) // Friday
+        assertEquals("오늘", Format.dayLabel(today, today))
+        assertEquals("12/26 토 · 내일", Format.dayLabel(today.plusDays(1), today))
+        assertEquals("12/27 일 · 모레", Format.dayLabel(today.plusDays(2), today))
+        assertEquals("12/28 월 · 3일 뒤", Format.dayLabel(today.plusDays(3), today))
+        assertEquals("12/29 화 · 4일 뒤", Format.dayLabel(today.plusDays(4), today))
+    }
+
+    @Test
+    fun dayLabelsMonthAndYearRollover() {
+        val newYearsEve = java.time.LocalDate.of(2026, 12, 31) // Thursday
+        assertEquals("1/1 금 · 내일", Format.dayLabel(java.time.LocalDate.of(2027, 1, 1), newYearsEve))
+        assertEquals("1/2 토 · 모레", Format.dayLabel(java.time.LocalDate.of(2027, 1, 2), newYearsEve))
+        assertEquals("1/3 일 · 3일 뒤", Format.dayLabel(java.time.LocalDate.of(2027, 1, 3), newYearsEve))
+        // Past dates keep the plain short label (no relative suffix).
+        assertEquals("12/30 수", Format.dayLabel(java.time.LocalDate.of(2026, 12, 30), newYearsEve))
+    }
+
+    private fun item(
+        title: String,
+        place: String? = null,
+        start: Instant,
+        allDay: Boolean = false,
+        date: java.time.LocalDate? = null,
+    ) = UnifiedScheduleItem(
+        source = ScheduleSource.DEVICE,
+        title = title,
+        place = place,
+        date = date ?: start.atZone(KST).toLocalDate(),
+        startTime = if (allDay) null else start.atZone(KST).toLocalTime(),
+        startInstant = start,
+        endInstant = start.plusSeconds(3600),
+        allDay = allDay,
+        deviceEventId = 1,
+    )
+
+    private fun annotated(item: UnifiedScheduleItem, next: Boolean = false) =
+        ScheduleLogic.Annotated(item, next = next)
+
+    // 10:00 KST on 2026-12-24.
+    private val titleNow: Instant = Instant.parse("2026-12-24T01:00:00Z")
+
+    @Test
+    fun remainingTimeLabelAtHalfHourBoundaries() {
+        fun text(minutesAhead: Long): String {
+            val a = annotated(item("다음 일정", start = titleNow.plusSeconds(minutesAhead * 60)), next = true)
+            return Format.scheduleTitleText(a, titleNow)
+        }
+        // Exact half-hour ties already carry the new (lower) label, matching
+        // the alarm boundary at start-(k+0.5)h (see ScheduleLogic).
+        assertEquals("다음 일정 · 곧 시작", text(29))
+        assertEquals("다음 일정 · 곧 시작", text(30))
+        assertEquals("다음 일정 · 약 1시간 뒤", text(31))
+        assertEquals("다음 일정 · 약 1시간 뒤", text(89))
+        assertEquals("다음 일정 · 약 1시간 뒤", text(90))
+        assertEquals("다음 일정 · 약 2시간 뒤", text(91))
+        assertEquals("다음 일정 · 약 5시간 뒤", text(300))
+    }
+
+    @Test
+    fun remainingTimeLabelOnlyForTodayTimedNextItem() {
+        // Starts another day: no label even though it is next.
+        val tomorrow = annotated(
+            item("내일 일정", start = Instant.parse("2026-12-25T01:00:00Z")),
+            next = true,
+        )
+        assertEquals("내일 일정", Format.scheduleTitleText(tomorrow, titleNow))
+        // All-day: no label.
+        val allDay = annotated(
+            item(
+                "종일 일정",
+                start = Instant.parse("2026-12-25T00:00:00Z"),
+                allDay = true,
+                date = java.time.LocalDate.of(2026, 12, 25),
+            ),
+            next = true,
+        )
+        assertEquals(null, Format.remainingTimeLabel(allDay, titleNow))
+        // Not the next item: no label.
+        val later = annotated(item("뒤 일정", start = titleNow.plusSeconds(3600)), next = false)
+        assertEquals(null, Format.remainingTimeLabel(later, titleNow))
+        assertEquals("뒤 일정", Format.scheduleTitleText(later, titleNow))
+        // Already started: no label.
+        val started = annotated(item("시작한 일정", start = titleNow.minusSeconds(600)), next = true)
+        assertEquals(null, Format.remainingTimeLabel(started, titleNow))
+    }
+
+    @Test
+    fun remainingTimeLabelGoesBeforePlace() {
+        val a = annotated(
+            item("회의", place = "회의실", start = titleNow.plusSeconds(2 * 3600)),
+            next = true,
+        )
+        val parts = Format.scheduleTitleParts(a, titleNow)
+        assertEquals("회의 · 약 2시간 뒤 · 회의실", parts.text)
+        assertEquals(" · 회의실", parts.text.substring(parts.placeStart))
+    }
+
+    @Test
+    fun placeOmittedWhenTitleAlreadyContainsIt() {
+        fun partsOf(title: String, place: String?) =
+            Format.scheduleTitleParts(annotated(item(title, place = place, start = titleNow)))
+        // Equal after normalization (the spec example).
+        assertEquals("낙산사", partsOf("낙산사", "낙산사").text)
+        assertEquals(-1, partsOf("낙산사", "낙산사").placeStart)
+        // Title contains the place.
+        assertEquals("낙산사 산책", partsOf("낙산사 산책", "낙산사").text)
+        // Normalization: case and repeated spaces do not matter.
+        val normalized = partsOf("  Naksan   Temple tour ", "naksan temple")
+        assertEquals(-1, normalized.placeStart)
+        // A distinct place is kept, dimmed-span range covers " · place".
+        val kept = partsOf("회의", "회의실")
+        assertEquals("회의 · 회의실", kept.text)
+        assertEquals(" · 회의실", kept.text.substring(kept.placeStart))
+        // Blank/absent place: nothing appended.
+        assertEquals("회의", partsOf("회의", null).text)
+        assertEquals("회의", partsOf("회의", "   ").text)
+    }
+
+    @Test
     fun scheduleEmptyShowsPermissionHintOnlyInScheduleArea() {
         assertEquals(
             "캘린더 권한을 허용해 주세요",

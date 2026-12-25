@@ -20,10 +20,16 @@ object Format {
 
     fun clockLabel(instant: Instant): String = instant.atZone(KST).format(clockFmt)
 
-    fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
-        today -> "오늘"
-        today.plusDays(1) -> "내일"
-        else -> date.format(dayShortFmt)
+    fun dayLabel(date: LocalDate, today: LocalDate): String {
+        val diff = java.time.temporal.ChronoUnit.DAYS.between(today, date)
+        val short = date.format(dayShortFmt)
+        return when {
+            diff == 0L -> "오늘"
+            diff == 1L -> "$short · 내일"
+            diff == 2L -> "$short · 모레"
+            diff > 2L -> "$short · ${diff}일 뒤"
+            else -> short
+        }
     }
 
     fun gradeLabel(grade: PmGrade?): String = when (grade) {
@@ -108,12 +114,49 @@ object Format {
         return item.startTime.format(clockFmt)
     }
 
-    /** Title slot text for a schedule row (the time has its own bold column). */
-    fun scheduleTitleText(a: ScheduleLogic.Annotated): String {
-        val marker = if (a.ongoing) "● 진행 중 · " else ""
-        val place = a.item.place?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
-        return "$marker${a.item.title}$place"
+    /**
+     * Coarse remaining-time label for the next item, appended to its title:
+     * " · 약 N시간 뒤" (rounded hours) or " · 곧 시작". Only when the next
+     * item starts today (KST) and is timed; null otherwise (another day,
+     * all-day, not next, or already started). Exact half-hour boundaries
+     * belong to the new lower label (see [ScheduleLogic.coarseRemainingHours]).
+     */
+    fun remainingTimeLabel(a: ScheduleLogic.Annotated, now: Instant): String? {
+        if (!a.next || a.item.allDay) return null
+        val start = a.item.startInstant ?: return null
+        if (!start.isAfter(now)) return null
+        if (start.atZone(KST).toLocalDate() != todayInKst(now)) return null
+        val hours = ScheduleLogic.coarseRemainingHours(start, now)
+        return if (hours >= 1) " · 약 ${hours}시간 뒤" else " · 곧 시작"
     }
+
+    /**
+     * Title parts for a schedule row: the full text plus where the dimmed
+     * " · place" part starts (-1 when there is none). The place is omitted
+     * when the normalized title already equals or contains it. The remaining
+     * -time label (next item only) goes BEFORE the place, so ellipsizing eats
+     * the place first, never the remaining time.
+     */
+    data class ScheduleTitleParts(val text: String, val placeStart: Int = -1)
+
+    fun scheduleTitleParts(a: ScheduleLogic.Annotated, now: Instant? = null): ScheduleTitleParts {
+        val marker = if (a.ongoing) "● 진행 중 · " else ""
+        val remaining = now?.let { remainingTimeLabel(a, it) } ?: ""
+        val normTitle = ScheduleLogic.normalizeTitle(a.item.title)
+        val place = a.item.place?.takeIf { raw ->
+            val normPlace = ScheduleLogic.normalizeTitle(raw)
+            normPlace.isNotEmpty() && !normTitle.contains(normPlace)
+        }?.let { " · $it" } ?: ""
+        val beforePlace = "$marker${a.item.title}$remaining"
+        return ScheduleTitleParts(
+            text = beforePlace + place,
+            placeStart = if (place.isEmpty()) -1 else beforePlace.length,
+        )
+    }
+
+    /** Title slot text for a schedule row (the time has its own bold column). */
+    fun scheduleTitleText(a: ScheduleLogic.Annotated, now: Instant? = null): String =
+        scheduleTitleParts(a, now).text
 
     fun weatherLine(w: WeatherInfo, placeLabel: String): String =
         "${tempLabel(w.temperatureC)} ${weatherConditionKo(w.code)} · $placeLabel"

@@ -209,25 +209,65 @@ object ScheduleLogic {
         return buildDisplayRows(selectForDisplay(annotated, maxItems), annotated, today)
     }
 
+    /** Conservative per-row heights (dp) used by [displayRowsWithinHeight]. */
+    data class RowHeights(
+        val headerDp: Double,
+        val headerGapDp: Double,
+        val itemDp: Double,
+        val nextItemDp: Double,
+        val overflowDp: Double,
+    )
+
     /**
-     * Grouped display rows fitting a total budget of [maxRows] rows, where day
-     * headers and the overflow line count as rows too. As many items as fit are
-     * shown (ongoing and next keep their priority via [selectForDisplay]); a
-     * day header is never left without an item under it, and the overflow row
-     * (present only when unfinished items are hidden) always carries their
-     * exact count. When everything fits there is no overflow row.
+     * Summed height of [rows]: every day header after the first row is charged
+     * its top gap, a `next` item is charged the enlarged next-item height, and
+     * the overflow line its own height.
      */
-    fun displayRowsWithin(
+    fun displayRowsHeight(rows: List<DisplayRow>, heights: RowHeights): Double =
+        rows.withIndex().sumOf { (index, row) ->
+            when (row) {
+                is DisplayRow.DayHeader ->
+                    heights.headerDp + if (index > 0) heights.headerGapDp else 0.0
+                is DisplayRow.Item ->
+                    if (row.annotated.next) heights.nextItemDp else heights.itemDp
+                is DisplayRow.Overflow -> heights.overflowDp
+            }
+        }
+
+    /**
+     * Grouped display rows whose summed heights fit [availableDp] (and at most
+     * [maxRows] layout rows). As many items as fit are shown (ongoing and next
+     * keep their priority via [selectForDisplay]); a day header is never left
+     * without an item under it, and the overflow row (present only when
+     * unfinished items are hidden) always carries their exact count. When
+     * everything fits there is no overflow row.
+     */
+    fun displayRowsWithinHeight(
         annotated: List<Annotated>,
         today: LocalDate,
-        maxRows: Int,
+        availableDp: Double,
+        heights: RowHeights,
+        maxRows: Int = LayoutModel.MAX_SCHEDULE_SLOTS,
     ): List<DisplayRow> {
-        if (maxRows <= 0) return emptyList()
+        if (availableDp <= 0.0 || maxRows <= 0) return emptyList()
         for (itemLimit in annotated.size downTo 0) {
             val rows = buildDisplayRows(selectForDisplay(annotated, itemLimit), annotated, today)
-            if (rows.size <= maxRows) return rows
+            if (rows.size <= maxRows && displayRowsHeight(rows, heights) <= availableDp) return rows
         }
         return emptyList()
+    }
+
+    /**
+     * Coarse remaining time in whole hours until [start], rounded to nearest.
+     * An exact half-hour tie belongs to the NEW (lower) label: at the boundary
+     * instant `start - (k + 0.5)h` the label is already the lower one, so an
+     * alarm firing exactly there recomputes a later boundary instead of
+     * looping on the same instant.
+     */
+    fun coarseRemainingHours(start: Instant, now: Instant): Int {
+        val millis = java.time.Duration.between(now, start).toMillis()
+        if (millis <= 0) return 0
+        return kotlin.math.ceil(millis / 3600000.0 - 0.5).toInt().coerceAtLeast(0)
     }
 
     private fun buildDisplayRows(
@@ -289,8 +329,9 @@ object ScheduleLogic {
 
     /**
      * Earliest future boundary after [now] for the inexact re-render alarm:
-     * event starts/ends and the next KST midnight (오늘/내일 labels roll over
-     * even when the periodic job cannot run offline). All-day boundaries use
+     * event starts/ends, the next-item remaining-time label changes and the
+     * next KST midnight (day labels roll over even when the periodic job
+     * cannot run offline). All-day boundaries use
      * KST midnights of the covered dates, never the UTC-midnight storage
      * instant (09:00 KST).
      */
@@ -315,6 +356,21 @@ object ScheduleLogic {
             if (start != null && start.isAfter(now)) candidates += start
             val end = item.endInstant
             if (end != null && end.isAfter(now) && isOngoing(item, now)) candidates += end
+        }
+        // Remaining-time label changes for the next item only, and only when it
+        // starts today: at `start - (k + 0.5)h` the coarse hour count drops.
+        // [coarseRemainingHours] puts the exact boundary on the new label, so
+        // the next boundary after a boundary instant is strictly later.
+        val nextItem = items.firstOrNull { isFutureCandidate(it, now) }
+        val nextStart = nextItem?.startInstant
+        if (nextItem != null && !nextItem.allDay && nextStart != null &&
+            nextStart.atZone(KST).toLocalDate() == todayInKst(now)
+        ) {
+            val hours = coarseRemainingHours(nextStart, now)
+            if (hours >= 1) {
+                val boundary = nextStart.minusMillis(hours * 3600000L - 1800000L)
+                if (boundary.isAfter(now)) candidates += boundary
+            }
         }
         return candidates.minOrNull()
     }

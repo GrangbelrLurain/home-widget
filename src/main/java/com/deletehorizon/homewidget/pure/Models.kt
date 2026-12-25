@@ -83,7 +83,7 @@ data class WidgetPrefs(
     val baseUrl: String = DEFAULT_BASE_URL,
     val showDateWeather: Boolean = true,
     val showSchedule: Boolean = true,
-    /** Show the right-hand app shortcut column (default on). */
+    /** Show the bottom app shortcut row (default on). */
     val showAppShortcuts: Boolean = true,
     /** Selected shortcut apps as flattened ComponentName strings, in display order (max 6). */
     val appShortcutComponents: List<String> = emptyList(),
