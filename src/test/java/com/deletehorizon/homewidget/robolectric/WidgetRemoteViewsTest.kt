@@ -372,7 +372,7 @@ class WidgetRemoteViewsTest {
         for (i in 1..6) assertEquals("840 slot$i", View.VISIBLE, iconVis(tall, i))
         assertEquals(View.VISIBLE, tall.findViewById<View>(R.id.button_all_apps).visibility)
         assertEquals(
-            "Activity1",
+            "가짜 지도",
             tall.findViewById<android.widget.ImageView>(R.id.app_shortcut_1).contentDescription,
         )
         // 300dp: height shrinks the icon count, the button remains last.
@@ -637,6 +637,71 @@ class WidgetRemoteViewsTest {
             val fresh = applySpec(spec, 360, 500, modelOverride = model)
             assertSameStateAfterReapply(label, fresh, view)
         }
+    }
+
+    @Test
+    fun appColumnVisibleWhenScheduleOffAndPlacementBottom() {
+        seedFakeAppIcons()
+        val base = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
+        // Schedule display off: the column still shows, unclipped.
+        val noSchedule = base.copy(prefs = base.prefs.copy(showSchedule = false))
+        val offView = applySpec(
+            LayoutModel.specForSize(360.0, 840.0), 360, 840, modelOverride = noSchedule,
+        )
+        assertEquals(View.GONE, offView.findViewById<View>(R.id.section_schedule).visibility)
+        assertEquals(
+            View.VISIBLE,
+            offView.findViewById<View>(R.id.section_app_shortcuts).visibility,
+        )
+        assertEquals(View.VISIBLE, offView.findViewById<View>(R.id.button_all_apps).visibility)
+        assertNothingClippedOrOverlapping(offView, "apps-schedule-off 360x840")
+        // Bottom placement (single column and unfolded): column stays visible.
+        val bottom = base.copy(prefs = base.prefs.copy(placement = Placement.BOTTOM))
+        val bottomView = applySpec(
+            LayoutModel.specForSize(360.0, 500.0), 360, 500, modelOverride = bottom,
+        )
+        assertEquals(
+            View.VISIBLE,
+            bottomView.findViewById<View>(R.id.section_app_shortcuts).visibility,
+        )
+        assertNothingClippedOrOverlapping(bottomView, "apps-bottom 360x500")
+        val unfoldedBottom = applySpec(
+            LayoutModel.specForSize(750.0, 700.0), 750, 700, modelOverride = bottom,
+        )
+        assertEquals(
+            View.VISIBLE,
+            unfoldedBottom.findViewById<View>(R.id.section_app_shortcuts).visibility,
+        )
+        assertNothingClippedOrOverlapping(unfoldedBottom, "apps-bottom-unfolded 750x700")
+    }
+
+    @Test
+    fun drawnShortcutIconDisappearsAfterAppRemovedAndCacheIsBounded() {
+        WidgetFixtures.seedFakeIcons(40)
+        val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[0])
+        assertNotNull(com.deletehorizon.homewidget.data.AppIcons.bitmap(context, component, 40))
+        // The app is deleted after having been drawn: the cached icon must not
+        // keep it visible (installed/enabled is checked before the cache).
+        shadowOf(context.packageManager).removePackage(component.packageName)
+        assertEquals(
+            null,
+            com.deletehorizon.homewidget.data.AppIcons.bitmap(context, component, 40),
+        )
+        // The widget icon cache is bounded.
+        val bitmap = android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888)
+        for (i in 0..29) {
+            com.deletehorizon.homewidget.data.AppIcons.seed(
+                "com.example.extra$i/com.example.extra$i.Activity",
+                40,
+                bitmap,
+                7L,
+            )
+        }
+        assertTrue(
+            "cache size=${com.deletehorizon.homewidget.data.AppIcons.cacheSize()}",
+            com.deletehorizon.homewidget.data.AppIcons.cacheSize() <=
+                com.deletehorizon.homewidget.data.AppIcons.MAX_WIDGET_CACHE,
+        )
     }
 
     @Test

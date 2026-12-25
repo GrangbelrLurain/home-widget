@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -115,6 +116,43 @@ class SettingsActivityTest {
         val saved = SettingsStore(context).load()
         assertEquals(false, saved.showAppShortcuts)
         assertEquals(WidgetFixtures.FAKE_SHORTCUTS.take(2), saved.appShortcutComponents)
+    }
+
+    @Test
+    fun pickerAddReturnsSelectionPreservesInputsAndSurvivesRecreate() {
+        WidgetFixtures.seedFakeIcons(40)
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        val baseUrl = activity.findViewById<EditText>(R.id.input_base_url)
+        baseUrl.setText("https://example.com")
+        activity.findViewById<android.widget.Button>(R.id.button_app_add).performClick()
+        val started = shadowOf(activity).nextStartedActivityForResult
+        assertEquals(
+            com.deletehorizon.homewidget.ui.AllAppsActivity::class.java.name,
+            started.intent.component?.className,
+        )
+        assertEquals(true, started.intent.getBooleanExtra(
+            com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_PICKER_MODE, false,
+        ))
+        val flat = WidgetFixtures.FAKE_SHORTCUTS[0]
+        val data = android.content.Intent().apply {
+            putExtra(com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_COMPONENT, flat)
+            putExtra(com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_LABEL, "가짜 지도")
+        }
+        shadowOf(activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, data)
+        // Unsaved input typed before picking is still there, and the pick is listed.
+        assertEquals("https://example.com", baseUrl.text.toString())
+        val list = activity.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
+        assertEquals(1, list.childCount)
+        // Picking the same app again does not duplicate it.
+        shadowOf(activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, data)
+        assertEquals(1, list.childCount)
+        // Rotation/process recreation keeps the unsaved selection.
+        controller.recreate()
+        val recreated = controller.get()
+        val recreatedList = recreated.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
+        assertEquals(1, recreatedList.childCount)
     }
 
     @Test

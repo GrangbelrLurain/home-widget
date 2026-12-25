@@ -80,7 +80,6 @@ class SettingsActivity : AppCompatActivity() {
 
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var calendars: List<CalendarInfo> = emptyList()
-    private var pickableApps: List<AppChoice> = emptyList()
     private var selectedShortcuts: MutableList<AppChoice> = mutableListOf()
 
     private lateinit var inputBaseUrl: EditText
@@ -96,7 +95,6 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var checkDate: CheckBox
     private lateinit var checkSchedule: CheckBox
     private lateinit var checkAppShortcuts: CheckBox
-    private lateinit var spinnerAppPick: Spinner
     private lateinit var buttonAppAdd: Button
     private lateinit var textAppShortcutLimit: TextView
     private lateinit var textAppShortcutEmpty: TextView
@@ -152,8 +150,7 @@ class SettingsActivity : AppCompatActivity() {
         val prefs = SettingsStore(this).load()
         fillFrom(prefs)
         refreshTokenState(prefs)
-        initShortcuts(prefs)
-        loadPickableApps()
+        initShortcuts(prefs, savedInstanceState)
         rebuildCalendarList(prefs)
 
         spinnerLocation.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -253,7 +250,6 @@ class SettingsActivity : AppCompatActivity() {
         checkDate = findViewById(R.id.check_date_weather)
         checkSchedule = findViewById(R.id.check_schedule)
         checkAppShortcuts = findViewById(R.id.check_app_shortcuts)
-        spinnerAppPick = findViewById(R.id.spinner_app_pick)
         buttonAppAdd = findViewById(R.id.button_app_add)
         textAppShortcutLimit = findViewById(R.id.text_app_shortcut_limit)
         textAppShortcutEmpty = findViewById(R.id.text_app_shortcut_empty)
@@ -327,34 +323,53 @@ class SettingsActivity : AppCompatActivity() {
         @Suppress("UNUSED_VARIABLE") val unused = prefs
     }
 
-    private fun initShortcuts(prefs: WidgetPrefs) {
-        selectedShortcuts = prefs.appShortcutComponents.mapNotNull { flat ->
+    private fun initShortcuts(prefs: WidgetPrefs, savedInstanceState: Bundle?) {
+        // A picker selection made before rotation/process recreation is
+        // restored from saved state; otherwise start from the saved prefs.
+        val restored = savedInstanceState?.getStringArrayList(KEY_SELECTED_SHORTCUTS_STATE)
+        val flats = restored ?: prefs.appShortcutComponents
+        selectedShortcuts = flats.mapNotNull { flat ->
             val component = ComponentName.unflattenFromString(flat) ?: return@mapNotNull null
             AppChoice(flat, AppIcons.labelFor(this, component))
         }.toMutableList()
         rebuildShortcutRows()
     }
 
-    private fun loadPickableApps() {
-        lifecycleScope.launch {
-            val apps = withContext(Dispatchers.IO) {
-                AppIcons.resolveLaunchableApps(this@SettingsActivity)
-                    .filterNot { it.component.startsWith("$packageName/") }
-            }
-            pickableApps = apps
-            val labels = apps.map { it.label }.ifEmpty { listOf("선택할 수 있는 앱 없음") }
-            spinnerAppPick.adapter =
-                ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, labels)
-        }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(
+            KEY_SELECTED_SHORTCUTS_STATE,
+            ArrayList(selectedShortcuts.map { it.component }),
+        )
     }
 
+    /** "앱 추가": open the all-apps screen in picker mode (search included). */
     private fun addSelectedShortcut() {
-        val choice = pickableApps.getOrNull(spinnerAppPick.selectedItemPosition) ?: return
         if (selectedShortcuts.size >= AppShortcutLogic.MAX_APP_SHORTCUTS) {
             textAppShortcutLimit.visibility = View.VISIBLE
             return
         }
-        selectedShortcuts = AppShortcutLogic.add(selectedShortcuts, choice).toMutableList()
+        @Suppress("DEPRECATION")
+        startActivityForResult(
+            AllAppsActivity.pickerIntent(this, selectedShortcuts.map { it.component }),
+            REQUEST_PICK_APP,
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PICK_APP || resultCode != RESULT_OK) return
+        val flat = data?.getStringExtra(AllAppsActivity.EXTRA_RESULT_COMPONENT)
+            ?: return
+        val component = ComponentName.unflattenFromString(flat) ?: return
+        val label = data.getStringExtra(AllAppsActivity.EXTRA_RESULT_LABEL)
+            ?: AppIcons.labelFor(this, component)
+        // Duplicates and over-cap picks are refused by the pure add().
+        selectedShortcuts = AppShortcutLogic.add(
+            selectedShortcuts,
+            AppChoice(flat, label),
+        ).toMutableList()
         rebuildShortcutRows()
     }
 
@@ -362,47 +377,55 @@ class SettingsActivity : AppCompatActivity() {
         appShortcutList.removeAllViews()
         textAppShortcutEmpty.visibility =
             if (selectedShortcuts.isEmpty()) View.VISIBLE else View.GONE
-        textAppShortcutLimit.visibility =
-            if (selectedShortcuts.size >= AppShortcutLogic.MAX_APP_SHORTCUTS) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+        val atLimit = selectedShortcuts.size >= AppShortcutLogic.MAX_APP_SHORTCUTS
+        textAppShortcutLimit.visibility = if (atLimit) View.VISIBLE else View.GONE
+        buttonAppAdd.isEnabled = !atLimit
+        val density = resources.displayMetrics.density
+        val iconPx = (40 * density).toInt().coerceAtLeast(1)
+        val buttonPx = (48 * density).toInt().coerceAtLeast(1)
         selectedShortcuts.forEachIndexed { index, choice ->
+            val component = ComponentName.unflattenFromString(choice.component)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
+            val iconView = android.widget.ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
+                contentDescription = choice.label
+                if (component != null) {
+                    setImageBitmap(AppIcons.bitmap(this@SettingsActivity, component, iconPx))
+                }
+            }
             val labelView = TextView(this).apply {
                 text = choice.label
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val upButton = Button(this).apply {
-                text = "↑"
-                isEnabled = index > 0
-                setOnClickListener {
-                    selectedShortcuts =
-                        AppShortcutLogic.move(selectedShortcuts, index, -1).toMutableList()
-                    rebuildShortcutRows()
+            fun rowButton(text: String, description: String, enabled: Boolean, action: () -> Unit): Button =
+                Button(this).apply {
+                    this.text = text
+                    contentDescription = description
+                    isEnabled = enabled
+                    layoutParams = LinearLayout.LayoutParams(buttonPx, buttonPx)
+                    setOnClickListener { action() }
                 }
+            val upButton = rowButton("↑", "${choice.label} 위로 이동", index > 0) {
+                selectedShortcuts =
+                    AppShortcutLogic.move(selectedShortcuts, index, -1).toMutableList()
+                rebuildShortcutRows()
             }
-            val downButton = Button(this).apply {
-                text = "↓"
-                isEnabled = index < selectedShortcuts.lastIndex
-                setOnClickListener {
-                    selectedShortcuts =
-                        AppShortcutLogic.move(selectedShortcuts, index, 1).toMutableList()
-                    rebuildShortcutRows()
-                }
+            val downButton = rowButton("↓", "${choice.label} 아래로 이동", index < selectedShortcuts.lastIndex) {
+                selectedShortcuts =
+                    AppShortcutLogic.move(selectedShortcuts, index, 1).toMutableList()
+                rebuildShortcutRows()
             }
-            val removeButton = Button(this).apply {
-                text = "✕"
-                setOnClickListener {
-                    selectedShortcuts =
-                        AppShortcutLogic.removeAt(selectedShortcuts, index).toMutableList()
-                    rebuildShortcutRows()
-                }
+            val removeButton = rowButton("✕", "${choice.label} 제거", true) {
+                selectedShortcuts =
+                    AppShortcutLogic.removeAt(selectedShortcuts, index).toMutableList()
+                rebuildShortcutRows()
             }
+            row.addView(iconView)
             row.addView(labelView)
             row.addView(upButton)
             row.addView(downButton)
@@ -809,6 +832,8 @@ class SettingsActivity : AppCompatActivity() {
     companion object {
         private const val REQUEST_CALENDAR = 42
         private const val REQUEST_NOTIFICATIONS = 43
+        private const val REQUEST_PICK_APP = 44
+        private const val KEY_SELECTED_SHORTCUTS_STATE = "selected_shortcuts_state"
         const val TOKEN_UNREADABLE_MESSAGE =
             "저장된 토큰을 읽지 못했어요. 다시 시도해도 같으면 토큰을 다시 입력해 주세요."
     }

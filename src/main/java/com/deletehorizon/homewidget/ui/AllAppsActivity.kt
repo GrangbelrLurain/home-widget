@@ -1,6 +1,8 @@
 package com.deletehorizon.homewidget.ui
 
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.text.Editable
@@ -13,6 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.deletehorizon.homewidget.R
@@ -31,32 +34,37 @@ data class AppListItem(
 )
 
 /**
- * Full app list opened from the widget's "전체 앱" button: search box on top,
- * apps sorted by name below. Tapping an app launches it and closes this
- * screen. The activity is excluded from recents (see the manifest), and the
- * app list and icons are loaded off the main thread.
+ * Full app list: search box on top, apps sorted by name below.
+ *
+ * Two modes: launched from the widget's "전체 앱" button it launches the
+ * tapped app; launched from settings in picker mode it instead returns the
+ * tapped app as its activity result without launching anything. The
+ * activity is excluded from recents, is not exported (only the widget
+ * PendingIntent and in-app callers reach it), and its icon bitmaps are
+ * loaded off the main thread through the uncached loader and recycled when
+ * the screen closes.
  */
 class AllAppsActivity : AppCompatActivity() {
 
     private var allApps: List<AppListItem> = emptyList()
     private var adapter: AppAdapter? = null
+    private var pickerMode: Boolean = false
+    private var selectedComponents: Set<String> = emptySet()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_all_apps)
         applyEdgeToEdgeInsets(findViewById(R.id.all_apps_root))
 
+        pickerMode = intent?.getBooleanExtra(EXTRA_PICKER_MODE, false) == true
+        selectedComponents =
+            intent?.getStringArrayListExtra(EXTRA_SELECTED_COMPONENTS)?.toSet() ?: emptySet()
+
         val listView = findViewById<ListView>(R.id.list_all_apps)
-        adapter = AppAdapter(emptyList()) { item ->
-            startActivity(WidgetIntents.appIntent(item.component))
-            finish()
-        }
+        adapter = AppAdapter(emptyList()) { item -> onItemTap(item) }
         listView.adapter = adapter
         listView.setOnItemClickListener { _, _, position, _ ->
-            adapter?.itemAt(position)?.let { item ->
-                startActivity(WidgetIntents.appIntent(item.component))
-                finish()
-            }
+            adapter?.itemAt(position)?.let { onItemTap(it) }
         }
 
         val search = findViewById<EditText>(R.id.input_app_search)
@@ -72,16 +80,47 @@ class AllAppsActivity : AppCompatActivity() {
         val iconPx = (40 * density).toInt().coerceAtLeast(1)
         lifecycleScope.launch {
             val items = withContext(Dispatchers.IO) {
-                AppIcons.resolveLaunchableApps(this@AllAppsActivity).map { choice ->
+                AppIcons.resolveLaunchableApps(this@AllAppsActivity).mapNotNull { choice ->
                     val component = ComponentName.unflattenFromString(choice.component)
+                        ?: return@mapNotNull null
                     AppListItem(
                         label = choice.label,
-                        component = component ?: ComponentName("", ""),
-                        icon = component?.let { AppIcons.bitmap(this@AllAppsActivity, it, iconPx) },
+                        component = component,
+                        icon = AppIcons.loadUncached(this@AllAppsActivity, component, iconPx),
                     )
-                }.filter { it.component.className.isNotEmpty() }
+                }
             }
             if (!isFinishing && !isDestroyed) showApps(items)
+        }
+    }
+
+    private fun onItemTap(item: AppListItem) {
+        if (pickerMode) {
+            setResult(
+                RESULT_OK,
+                Intent()
+                    .putExtra(EXTRA_RESULT_COMPONENT, item.component.flattenToString())
+                    .putExtra(EXTRA_RESULT_LABEL, item.label),
+            )
+            finish()
+            return
+        }
+        val usable = try {
+            packageManager.getActivityInfo(item.component, 0).enabled
+        } catch (_: Exception) {
+            false
+        }
+        if (!usable) {
+            Toast.makeText(this, "앱을 열 수 없습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(WidgetIntents.appIntent(item.component))
+            finish()
+        } catch (_: Exception) {
+            // The app disappeared or refused the launch in the meantime:
+            // tell the user and stay on this screen.
+            Toast.makeText(this, "앱을 열 수 없습니다", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -101,7 +140,15 @@ class AllAppsActivity : AppCompatActivity() {
         adapter?.replaceItems(kept)
     }
 
-    private class AppAdapter(
+    override fun onDestroy() {
+        // Release this screen's uncached icon bitmaps.
+        allApps.mapNotNull { it.icon }.distinct().forEach { bitmap ->
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+        super.onDestroy()
+    }
+
+    private inner class AppAdapter(
         initial: List<AppListItem>,
         private val onTap: (AppListItem) -> Unit,
     ) : BaseAdapter() {
@@ -140,18 +187,44 @@ class AllAppsActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     ).apply { marginStart = (12 * parent.resources.displayMetrics.density).toInt() }
                     textSize = 16f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                 }, 1)
-                setOnClickListener { itemAt(position)?.let(onTap) }
             }
             // Rebind the tap target to the current row (recycled views move between positions).
             row.setOnClickListener { itemAt(position)?.let(onTap) }
             (row.getChildAt(0) as? ImageView)?.apply {
                 contentDescription = item.label
-                val icon = item.icon
-                if (icon != null) setImageBitmap(icon) else setImageBitmap(null)
+                setImageBitmap(item.icon)
             }
-            (row.getChildAt(1) as? TextView)?.text = item.label
+            (row.getChildAt(1) as? TextView)?.apply {
+                val suffix = if (
+                    pickerMode && item.component.flattenToString() in selectedComponents
+                ) {
+                    " · 선택됨"
+                } else {
+                    ""
+                }
+                text = item.label + suffix
+            }
             return row
         }
+    }
+
+    companion object {
+        const val EXTRA_PICKER_MODE = "picker_mode"
+        const val EXTRA_SELECTED_COMPONENTS = "selected_components"
+        const val EXTRA_RESULT_COMPONENT = "result_component"
+        const val EXTRA_RESULT_LABEL = "result_label"
+
+        /** Intent for settings to launch this screen in picker (choose-one) mode. */
+        fun pickerIntent(context: Context, selectedComponents: List<String>): Intent =
+            Intent(context, AllAppsActivity::class.java).apply {
+                putExtra(EXTRA_PICKER_MODE, true)
+                putStringArrayListExtra(
+                    EXTRA_SELECTED_COMPONENTS,
+                    ArrayList(selectedComponents),
+                )
+            }
     }
 }

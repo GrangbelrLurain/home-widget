@@ -35,6 +35,7 @@ class AllAppsActivityTest {
             "excludeFromRecents flag missing: ${info.flags}",
             info.flags and android.content.pm.ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS != 0,
         )
+        assertEquals(false, info.exported)
         val activity = Robolectric.buildActivity(AllAppsActivity::class.java)
             .create().start().resume().get()
         assertTrue(activity.findViewById<EditText>(R.id.input_app_search) != null)
@@ -43,9 +44,10 @@ class AllAppsActivityTest {
 
     @Test
     fun tappingAnAppOpensItAndFinishes() {
+        WidgetFixtures.seedFakeIcons(40)
         val activity = Robolectric.buildActivity(AllAppsActivity::class.java)
             .create().start().resume().get()
-        val component = ComponentName("com.example.fakeapp1", "com.example.fakeapp1.Activity1")
+        val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[0])
         activity.showApps(listOf(AppListItem("가짜 앱", component)))
         val list = activity.findViewById<ListView>(R.id.list_all_apps)
         shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -58,5 +60,39 @@ class AllAppsActivityTest {
             context.packageName, PackageManager.GET_PERMISSIONS,
         ).requestedPermissions?.toList().orEmpty()
         assertTrue(perms.none { it.contains("QUERY_ALL") })
+    }
+
+    @Test
+    fun tappingAMissingAppShowsToastAndStays() {
+        val activity = Robolectric.buildActivity(AllAppsActivity::class.java)
+            .create().start().resume().get()
+        val missing = ComponentName("com.example.notinstalled", "com.example.notinstalled.Main")
+        activity.showApps(listOf(AppListItem("없는 앱", missing)))
+        val list = activity.findViewById<ListView>(R.id.list_all_apps)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        list.performItemClick(list.getChildAt(0), 0, 0)
+        assertEquals(false, activity.isFinishing)
+        assertEquals(
+            "앱을 열 수 없습니다",
+            org.robolectric.shadows.ShadowToast.getTextOfLatestToast(),
+        )
+    }
+
+    @Test
+    fun pickerModeReturnsSelectionWithoutLaunching() {
+        WidgetFixtures.seedFakeIcons(40)
+        val picker = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(context, emptyList()),
+        ).create().start().resume().get()
+        val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[1])
+        picker.showApps(listOf(AppListItem("가짜 메일", component)))
+        val list = picker.findViewById<ListView>(R.id.list_all_apps)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        list.performItemClick(list.getChildAt(0), 0, 0)
+        assertEquals(true, picker.isFinishing)
+        val result = shadowOf(picker).resultIntent
+        assertEquals(component.flattenToString(), result.getStringExtra(AllAppsActivity.EXTRA_RESULT_COMPONENT))
+        assertEquals(null, shadowOf(picker).nextStartedActivity)
     }
 }

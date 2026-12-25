@@ -11,6 +11,8 @@ import com.deletehorizon.homewidget.pure.Placement
 import com.deletehorizon.homewidget.pure.WeatherInfo
 import com.deletehorizon.homewidget.pure.WidgetPrefs
 import com.deletehorizon.homewidget.widget.RenderModel
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -144,17 +146,54 @@ object WidgetFixtures {
     val FAKE_SHORTCUTS: List<String> =
         (1..6).map { "com.example.fakeapp$it/com.example.fakeapp$it.Activity$it" }
 
-    /** Seeds the icon cache with distinct solid-color fake icons at [sizePx]. */
+    /** Fake labels for [FAKE_SHORTCUTS], in the same order. */
+    val FAKE_LABELS: List<String> = listOf(
+        "가짜 지도", "가짜 메일", "가짜 시계", "가짜 카메라", "가짜 음악", "가짜 사진",
+    )
+
+    const val FAKE_LAST_UPDATE = 42L
+
+    /**
+     * Registers the fake packages in the shadow PackageManager (so the
+     * installed/enabled + lastUpdateTime checks pass) and seeds the icon
+     * cache with distinct solid-color fake icons at [sizePx].
+     */
     fun seedFakeIcons(sizePx: Int) {
-        val colors = intArrayOf(
-            0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFFFDD835.toInt(),
-            0xFF43A047.toInt(), 0xFF1E88E5.toInt(), 0xFF8E24AA.toInt(),
-        )
+        val context = RuntimeEnvironment.getApplication()
+        val pm = context.packageManager
         FAKE_SHORTCUTS.forEachIndexed { index, flat ->
+            val component = fakeComponent(flat)
+            val appInfo = android.content.pm.ApplicationInfo().apply {
+                packageName = component.packageName
+                enabled = true
+                nonLocalizedLabel = FAKE_LABELS[index]
+            }
+            val activityInfo = android.content.pm.ActivityInfo().apply {
+                packageName = component.packageName
+                name = component.className
+                enabled = true
+                applicationInfo = appInfo
+                nonLocalizedLabel = FAKE_LABELS[index]
+            }
+            val packageInfo = android.content.pm.PackageInfo().apply {
+                packageName = component.packageName
+                lastUpdateTime = FAKE_LAST_UPDATE
+                applicationInfo = appInfo
+                activities = arrayOf(activityInfo)
+            }
+            try {
+                org.robolectric.Shadows.shadowOf(pm).installPackage(packageInfo)
+            } catch (_: Exception) {
+                // Already installed in this sandbox.
+            }
             val bitmap = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(bitmap)
+            val colors = intArrayOf(
+                0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFFFDD835.toInt(),
+                0xFF43A047.toInt(), 0xFF1E88E5.toInt(), 0xFF8E24AA.toInt(),
+            )
             canvas.drawColor(colors[index % colors.size])
-            AppIcons.seed(flat, sizePx, bitmap)
+            AppIcons.seed(flat, sizePx, bitmap, FAKE_LAST_UPDATE)
         }
     }
 

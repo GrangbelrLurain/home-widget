@@ -311,8 +311,9 @@ class WidgetScreenshotTest {
         Thread.sleep(300)
         shadowOf(android.os.Looper.getMainLooper()).idle()
         WidgetFixtures.seedFakeIcons(80)
+        // Name-sorted order, as the real list produces.
         val labels = listOf(
-            "가짜 지도", "가짜 메일", "가짜 시계", "가짜 카메라", "가짜 음악", "가짜 사진",
+            "가짜 메일", "가짜 사진", "가짜 시계", "가짜 음악", "가짜 지도", "가짜 카메라",
         )
         val items = labels.mapIndexed { i, label ->
             val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[i % 6])
@@ -336,6 +337,7 @@ class WidgetScreenshotTest {
         }
         val outDir = screenshotsDir().apply { mkdirs() }
         val (regular, bold) = screenshotFonts()
+        WidgetFixtures.seedFakeIcons(80)
         SettingsStore(context).save(
             WidgetPrefs(appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS),
         )

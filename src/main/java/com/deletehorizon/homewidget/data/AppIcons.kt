@@ -15,14 +15,24 @@ import com.deletehorizon.homewidget.pure.AppShortcutLogic
  *
  * Apps come only from the manifest-declared MAIN/LAUNCHER queries intent.
  * The list and selections never leave the device and are never logged.
- * Icons are converted once to the display size and cached, so every
- * responsive RemoteViews entry shares the same Bitmap instance per app.
- * A deleted, disabled or unreadable app yields null here and is skipped at
- * render time; it is never removed from the saved selection automatically.
+ *
+ * Every load first checks that the app is still installed and enabled, so a
+ * deleted or disabled app disappears even if its icon was drawn before in
+ * this process. The widget cache is keyed by package lastUpdateTime (an app
+ * update therefore gets fresh icons) and bounded to [MAX_WIDGET_CACHE]
+ * entries with LRU eviction; the all-apps screen loads through
+ * [loadUncached] instead, so its many icons never enter the widget cache
+ * and are released when that screen closes.
  */
 object AppIcons {
 
-    private val cache = mutableMapOf<String, Bitmap>()
+    const val MAX_WIDGET_CACHE = 24
+
+    // Access-ordered LRU: eldest entry is evicted past the cap.
+    private val widgetCache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean =
+            size > MAX_WIDGET_CACHE
+    }
 
     /** All launchable apps with labels, sorted by label. Call off the main thread. */
     fun resolveLaunchableApps(context: Context): List<AppChoice> {
@@ -62,41 +72,86 @@ object AppIcons {
         component.className.substringAfterLast('.').ifBlank { component.packageName }
 
     /**
-     * The app's icon scaled to [sizePx] x [sizePx], shared from the cache.
-     * Null when the app is missing, disabled, or its icon cannot be loaded.
+     * True when [component] is currently installed and enabled. When it is
+     * not, any cached widget icon for it is evicted as well.
+     */
+    @Synchronized
+    private fun installedLastUpdateTime(context: Context, component: ComponentName): Long? {
+        val pm = context.packageManager
+        val lastUpdate = try {
+            pm.getPackageInfo(component.packageName, 0).lastUpdateTime
+        } catch (_: Exception) {
+            evictLocked(component.flattenToString())
+            return null
+        }
+        val enabled = try {
+            pm.getActivityInfo(component, 0).enabled
+        } catch (_: Exception) {
+            evictLocked(component.flattenToString())
+            return null
+        }
+        if (!enabled) {
+            evictLocked(component.flattenToString())
+            return null
+        }
+        return lastUpdate
+    }
+
+    private fun evictLocked(flatComponent: String) {
+        val prefix = "$flatComponent@"
+        widgetCache.keys.filter { it.startsWith(prefix) }.forEach { widgetCache.remove(it) }
+    }
+
+    private fun cacheKey(component: ComponentName, lastUpdateTime: Long, sizePx: Int): String =
+        component.flattenToString() + "@" + lastUpdateTime + "@" + sizePx
+
+    private fun loadBitmap(context: Context, component: ComponentName, sizePx: Int): Bitmap? = try {
+        val drawable = context.packageManager.getActivityIcon(component)
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.draw(canvas)
+        bitmap
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * The app's icon scaled to [sizePx] x [sizePx] from the bounded widget
+     * cache. Null when the app is missing, disabled, or its icon cannot be
+     * loaded.
      */
     @Synchronized
     fun bitmap(context: Context, component: ComponentName, sizePx: Int): Bitmap? {
-        val key = component.flattenToString() + "@" + sizePx
-        cache[key]?.let { return it }
-        val loaded = try {
-            val pm = context.packageManager
-            val info = pm.getActivityInfo(component, 0)
-            if (!info.enabled) {
-                null
-            } else {
-                val drawable = pm.getActivityIcon(component)
-                val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                drawable.setBounds(0, 0, sizePx, sizePx)
-                drawable.draw(canvas)
-                bitmap
-            }
-        } catch (_: Exception) {
-            null
-        }
-        if (loaded != null) cache[key] = loaded
+        val lastUpdate = installedLastUpdateTime(context, component) ?: return null
+        val key = cacheKey(component, lastUpdate, sizePx)
+        widgetCache[key]?.let { return it }
+        val loaded = loadBitmap(context, component, sizePx) ?: return null
+        widgetCache[key] = loaded
         return loaded
     }
 
-    /** Seeds the cache (screenshot/test fakes); production entries come from [bitmap]. */
+    /**
+     * Same installed/enabled checks and downscaling as [bitmap], but never
+     * reads or writes the widget cache. Used by the all-apps screen, whose
+     * icons are released when the screen closes.
+     */
+    fun loadUncached(context: Context, component: ComponentName, sizePx: Int): Bitmap? {
+        installedLastUpdateTime(context, component) ?: return null
+        return loadBitmap(context, component, sizePx)
+    }
+
+    /** Seeds the widget cache (screenshot/test fakes); production entries come from [bitmap]. */
     @Synchronized
-    internal fun seed(component: String, sizePx: Int, bitmap: Bitmap) {
-        cache[component + "@" + sizePx] = bitmap
+    internal fun seed(component: String, sizePx: Int, bitmap: Bitmap, lastUpdateTime: Long) {
+        widgetCache["$component@$lastUpdateTime@$sizePx"] = bitmap
     }
 
     @Synchronized
     internal fun clearCache() {
-        cache.clear()
+        widgetCache.clear()
     }
+
+    @Synchronized
+    internal fun cacheSize(): Int = widgetCache.size
 }
