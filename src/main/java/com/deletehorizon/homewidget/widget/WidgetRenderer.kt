@@ -1,6 +1,7 @@
 package com.deletehorizon.homewidget.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.util.SizeF
 import android.util.TypedValue
@@ -8,6 +9,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.RemoteViews
 import com.deletehorizon.homewidget.R
+import com.deletehorizon.homewidget.data.AppIcons
 import com.deletehorizon.homewidget.data.CacheStore
 import com.deletehorizon.homewidget.data.SettingsStore
 import com.deletehorizon.homewidget.pure.CalendarLoadStatus
@@ -18,6 +20,7 @@ import com.deletehorizon.homewidget.pure.DeviceEventRaw
 import com.deletehorizon.homewidget.pure.FetchStatus
 import com.deletehorizon.homewidget.pure.Format
 import com.deletehorizon.homewidget.pure.LayoutKind
+import com.deletehorizon.homewidget.pure.AppShortcutLogic
 import com.deletehorizon.homewidget.pure.LayoutModel
 import com.deletehorizon.homewidget.pure.LayoutSpec
 import com.deletehorizon.homewidget.pure.Placement
@@ -179,22 +182,21 @@ object WidgetRenderer {
         rv.setViewVisibility(R.id.spacer_mid, if (prefs.placement == Placement.CENTER_EMPTY) View.VISIBLE else View.GONE)
         rv.setViewVisibility(R.id.spacer_bottom, if (prefs.placement == Placement.TOP) View.VISIBLE else View.GONE)
 
-        // Unfolded two-column spacers: left column carries date/weather at the
-        // top and agents at the bottom; right column carries the schedule.
+        // Unfolded two-column spacers: left column carries date/weather;
+        // right column carries the schedule (with the app column beside it).
         if (kind == LayoutKind.UNFOLDED) {
             val leftBlockAtBottom = prefs.placement == Placement.BOTTOM
-            val agentsAtBottom = prefs.placement != Placement.TOP
             val scheduleAtBottom = prefs.placement == Placement.BOTTOM
             rv.setViewVisibility(R.id.spacer_left_top, if (leftBlockAtBottom) View.VISIBLE else View.GONE)
-            rv.setViewVisibility(R.id.spacer_left_mid, if (agentsAtBottom) View.VISIBLE else View.GONE)
-            rv.setViewVisibility(R.id.spacer_left_bottom, if (agentsAtBottom) View.GONE else View.VISIBLE)
+            rv.setViewVisibility(R.id.spacer_left_mid, if (leftBlockAtBottom) View.GONE else View.VISIBLE)
+            rv.setViewVisibility(R.id.spacer_left_bottom, View.GONE)
             rv.setViewVisibility(R.id.spacer_right_top, if (scheduleAtBottom) View.VISIBLE else View.GONE)
             rv.setViewVisibility(R.id.spacer_right_bottom, if (scheduleAtBottom) View.GONE else View.VISIBLE)
         }
 
         // Fixed-line visibility and the schedule row budget are computed up
         // front (pure inputs from the model/spec) so the schedule fills the
-        // height actually left by the date/weather and agents lines.
+        // height actually left by the date/weather lines.
         val bannerText = StateText.banner(model.status, model.hasCache, model.fetchedAt, model.now)
         val hideWeatherRow = unconfigured ||
             model.status == FetchStatus.UNAUTHORIZED ||
@@ -204,13 +206,7 @@ object WidgetRenderer {
         val weatherDetailText = weather?.let { Format.weatherDetailLine(it) }
         val weatherDetailVisible = prefs.showDateWeather && !hideWeatherRow &&
             weather != null && spec.showWeatherDetail && weatherDetailText != null
-        val agentsSummary = Format.agentsSummary(model.dashboard?.agents, model.now)
-        val agentsSectionVisible = prefs.showAgents && !unconfigured &&
-            model.status != FetchStatus.UNAUTHORIZED &&
-            (spec.showBotsLine || spec.showUsageLine)
-        val botsLineVisible = agentsSectionVisible && spec.showBotsLine && agentsSummary.botsLine != null
-        val usageLineVisible = agentsSectionVisible && spec.showUsageLine && agentsSummary.usageLine != null
-        val agentsEmptyLineVisible = agentsSectionVisible && !botsLineVisible && !usageLineVisible
+        val weatherRowVisible = prefs.showDateWeather && !hideWeatherRow
         val annotatedAll = mergedAnnotated(model)
         val scheduleBudget = LayoutModel.scheduleRowBudget(
             ScheduleSpaceInput(
@@ -223,15 +219,27 @@ object WidgetRenderer {
                 showSchedule = prefs.showSchedule,
                 showDateWeather = prefs.showDateWeather,
                 bannerVisible = !bannerText.isNullOrBlank(),
-                weatherRowVisible = prefs.showDateWeather && !hideWeatherRow,
+                weatherRowVisible = weatherRowVisible,
                 weatherDetailVisible = weatherDetailVisible,
-                agentsVisible = agentsSectionVisible,
-                botsLineVisible = botsLineVisible,
-                usageLineVisible = usageLineVisible,
-                agentsEmptyLineVisible = agentsEmptyLineVisible,
             ),
         )
         val scheduleRows = ScheduleLogic.displayRowsWithin(annotatedAll, today, scheduleBudget)
+        val appPlan = LayoutModel.appShortcutsPlan(
+            LayoutModel.AppColumnInput(
+                kind = kind,
+                widthDp = spec.widthDp,
+                heightDp = spec.heightDp,
+                fontScale = fontScale,
+                textSize = prefs.textSize,
+                marginDp = prefs.marginDp,
+                enabled = prefs.showAppShortcuts,
+                showDateWeather = prefs.showDateWeather,
+                bannerVisible = !bannerText.isNullOrBlank(),
+                weatherRowVisible = weatherRowVisible,
+                weatherDetailVisible = weatherDetailVisible,
+                selectedCount = prefs.appShortcutComponents.size,
+            ),
+        )
 
         val prefGravity = if (prefs.alignment == TextAlignmentSetting.RIGHT) Gravity.END else Gravity.START
         val unfoldedCenter = kind == LayoutKind.UNFOLDED && prefs.placement == Placement.CENTER_EMPTY
@@ -248,16 +256,6 @@ object WidgetRenderer {
             scheduleTimeId(i)?.let { applyGravity(it, scheduleGravity) }
             scheduleTitleId(i)?.let { applyGravity(it, scheduleGravity) }
         }
-        if (!unfoldedCenter) {
-            for (id in listOf(R.id.text_agent_1, R.id.text_agents_empty, R.id.text_usage_1)) {
-                applyGravity(id, prefGravity)
-            }
-        } else {
-            for (id in listOf(R.id.text_agent_1, R.id.text_agents_empty, R.id.text_usage_1)) {
-                applyGravity(id, Gravity.START)
-            }
-        }
-
         val compactKind = kind == LayoutKind.COMPACT
         val bodySp = if (compactKind) 13.5f else 14f
         val dateSp = when {
@@ -309,7 +307,21 @@ object WidgetRenderer {
             // to it (below 200dp wide the licence link would be clipped, so
             // the whole weather line goes).
             rv.setViewVisibility(R.id.row_weather, if (hideWeatherRow) View.GONE else View.VISIBLE)
+            // The refresh button lives at the end of the weather row and
+            // follows the row's visibility (explicit for reapply clarity).
+            rv.setViewVisibility(
+                R.id.button_refresh,
+                if (hideWeatherRow) View.GONE else View.VISIBLE,
+            )
             if (!hideWeatherRow) {
+                rv.setOnClickPendingIntent(
+                    R.id.button_refresh,
+                    WidgetIntents.broadcastPending(
+                        context,
+                        WidgetIntents.refreshIntent(context, widgetId),
+                        codeBase + 4,
+                    ),
+                )
                 if (weather != null) {
                     setText(R.id.text_weather_main, Format.weatherLine(weather, prefs.locationLabel))
                     if (weatherDetailVisible) {
@@ -453,45 +465,70 @@ object WidgetRenderer {
             rv.setOnClickPendingIntent(containerId, null)
         }
 
-        // ---- Agents: exactly two small lines ----
-        rv.setViewVisibility(R.id.section_agents, if (agentsSectionVisible) View.VISIBLE else View.GONE)
-        if (agentsSectionVisible) {
-            val summary = agentsSummary
-            setVis(R.id.text_agent_1, if (botsLineVisible) View.VISIBLE else View.GONE)
-            if (botsLineVisible) {
-                val prefix = if (summary.botsProblem) "⚠ " else ""
-                setText(R.id.text_agent_1, prefix + summary.botsLine)
-                setSize(R.id.text_agent_1, 13.5f * scale)
-            }
-            rv.setViewVisibility(R.id.row_usage_line, if (usageLineVisible) View.VISIBLE else View.GONE)
-            if (usageLineVisible) {
-                val prefix = if (summary.usageProblem) "⚠ " else ""
-                setText(R.id.text_usage_1, prefix + summary.usageLine)
-                setSize(R.id.text_usage_1, 13.5f * scale)
+        // ---- App shortcut column (right edge, beside the schedule) ----
+        // Every slot is set explicitly each render (bitmap, description,
+        // visibility, click): the launcher reapplies onto the same views, so
+        // leftovers from a previous selection/order must not survive.
+        rv.setViewVisibility(
+            R.id.section_app_shortcuts,
+            if (appPlan.visible) View.VISIBLE else View.GONE,
+        )
+        if (appPlan.visible) {
+            val iconPx = (40 * density).toInt().coerceAtLeast(1)
+            var slot = 0
+            for (flat in prefs.appShortcutComponents) {
+                if (slot >= appPlan.iconCount) break
+                val component = ComponentName.unflattenFromString(flat) ?: continue
+                val bitmap = AppIcons.bitmap(context, component, iconPx) ?: continue
+                slot++
+                val viewId = appShortcutId(slot) ?: continue
+                rv.setImageViewBitmap(viewId, bitmap)
+                rv.setContentDescription(viewId, AppIcons.labelFor(context, component))
+                rv.setViewVisibility(viewId, View.VISIBLE)
                 rv.setOnClickPendingIntent(
-                    R.id.button_refresh,
-                    WidgetIntents.broadcastPending(
+                    viewId,
+                    WidgetIntents.activityOrNull(
                         context,
-                        WidgetIntents.refreshIntent(context, widgetId),
-                        codeBase + 4,
+                        WidgetIntents.appIntent(component),
+                        20_000 + widgetId * 100 + slot,
                     ),
                 )
-            } else {
-                rv.setOnClickPendingIntent(R.id.button_refresh, null)
             }
-            setVis(R.id.text_agents_empty, if (agentsEmptyLineVisible) View.VISIBLE else View.GONE)
-            if (agentsEmptyLineVisible) {
-                setText(
-                    R.id.text_agents_empty,
-                    if (model.status == FetchStatus.UNAUTHORIZED) "토큰 확인 필요" else "에이전트 정보 없음",
-                )
+            for (i in (slot + 1)..AppShortcutLogic.MAX_APP_SHORTCUTS) {
+                val viewId = appShortcutId(i) ?: continue
+                rv.setViewVisibility(viewId, View.GONE)
+                rv.setOnClickPendingIntent(viewId, null)
             }
+            rv.setViewVisibility(R.id.button_all_apps, View.VISIBLE)
+            setSize(R.id.button_all_apps, 11f * scale)
             rv.setOnClickPendingIntent(
-                R.id.section_agents,
-                WidgetIntents.activityOrNull(context, WidgetIntents.agentsIntent(context, prefs), codeBase + 3),
+                R.id.button_all_apps,
+                WidgetIntents.activityOrNull(
+                    context,
+                    WidgetIntents.allAppsIntent(context),
+                    20_000 + widgetId * 100 + 7,
+                ),
             )
+        } else {
+            for (i in 1..AppShortcutLogic.MAX_APP_SHORTCUTS) {
+                val viewId = appShortcutId(i) ?: continue
+                rv.setViewVisibility(viewId, View.GONE)
+                rv.setOnClickPendingIntent(viewId, null)
+            }
+            rv.setViewVisibility(R.id.button_all_apps, View.GONE)
+            rv.setOnClickPendingIntent(R.id.button_all_apps, null)
         }
         return rv
+    }
+
+    private fun appShortcutId(i: Int): Int? = when (i) {
+        1 -> R.id.app_shortcut_1
+        2 -> R.id.app_shortcut_2
+        3 -> R.id.app_shortcut_3
+        4 -> R.id.app_shortcut_4
+        5 -> R.id.app_shortcut_5
+        6 -> R.id.app_shortcut_6
+        else -> null
     }
 
     fun weatherIconRes(code: Int, isDay: Boolean): Int = when {

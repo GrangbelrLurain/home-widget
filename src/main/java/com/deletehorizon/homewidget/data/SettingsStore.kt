@@ -1,7 +1,6 @@
 package com.deletehorizon.homewidget.data
 
 import android.content.Context
-import com.deletehorizon.homewidget.pure.AgentTapType
 import com.deletehorizon.homewidget.pure.Placement
 import com.deletehorizon.homewidget.pure.TextAlignmentSetting
 import com.deletehorizon.homewidget.pure.TextSizeSetting
@@ -19,7 +18,9 @@ class SettingsStore(context: Context) {
             baseUrl = prefs.getString(KEY_BASE_URL, WidgetPrefs.DEFAULT_BASE_URL) ?: WidgetPrefs.DEFAULT_BASE_URL,
             showDateWeather = prefs.getBoolean(KEY_SHOW_DATE, true),
             showSchedule = prefs.getBoolean(KEY_SHOW_SCHEDULE, true),
-            showAgents = prefs.getBoolean(KEY_SHOW_AGENTS, true),
+            showAppShortcuts = prefs.getBoolean(KEY_SHOW_APP_SHORTCUTS, true),
+            appShortcutComponents = prefs.getString(KEY_APP_SHORTCUTS, "")
+                ?.split("\n")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
             placement = enumOf(Placement.CENTER_EMPTY, prefs.getString(KEY_PLACEMENT, null)),
             alignment = enumOf(TextAlignmentSetting.LEFT, prefs.getString(KEY_ALIGNMENT, null)),
             textSize = enumOf(TextSizeSetting.NORMAL, prefs.getString(KEY_TEXT_SIZE, null)),
@@ -29,8 +30,9 @@ class SettingsStore(context: Context) {
             locationLabel = prefs.getString(KEY_LOCATION_LABEL, "서울") ?: "서울",
             selectedCalendarIds = ids,
             calendarsConfigured = prefs.getBoolean(KEY_CALENDARS_CONFIGURED, false),
-            agentTapType = enumOf(AgentTapType.INTERNAL, prefs.getString(KEY_AGENT_TAP_TYPE, null)),
-            agentTapValue = prefs.getString(KEY_AGENT_TAP_VALUE, "") ?: "",
+            // Keys from removed features (show_agents, agent_tap_*) stay in the
+            // file untouched and are simply no longer read; every other saved
+            // value above is preserved across the update.
         )
     }
 
@@ -39,7 +41,8 @@ class SettingsStore(context: Context) {
             .putString(KEY_BASE_URL, prefsData.baseUrl)
             .putBoolean(KEY_SHOW_DATE, prefsData.showDateWeather)
             .putBoolean(KEY_SHOW_SCHEDULE, prefsData.showSchedule)
-            .putBoolean(KEY_SHOW_AGENTS, prefsData.showAgents)
+            .putBoolean(KEY_SHOW_APP_SHORTCUTS, prefsData.showAppShortcuts)
+            .putString(KEY_APP_SHORTCUTS, prefsData.appShortcutComponents.joinToString("\n"))
             .putString(KEY_PLACEMENT, prefsData.placement.name)
             .putString(KEY_ALIGNMENT, prefsData.alignment.name)
             .putString(KEY_TEXT_SIZE, prefsData.textSize.name)
@@ -49,8 +52,6 @@ class SettingsStore(context: Context) {
             .putString(KEY_LOCATION_LABEL, prefsData.locationLabel)
             .putStringSet(KEY_CALENDAR_IDS, prefsData.selectedCalendarIds.map { it.toString() }.toSet())
             .putBoolean(KEY_CALENDARS_CONFIGURED, prefsData.calendarsConfigured)
-            .putString(KEY_AGENT_TAP_TYPE, prefsData.agentTapType.name)
-            .putString(KEY_AGENT_TAP_VALUE, prefsData.agentTapValue)
             .apply()
     }
 
@@ -76,7 +77,8 @@ class SettingsStore(context: Context) {
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_SHOW_DATE = "show_date_weather"
         private const val KEY_SHOW_SCHEDULE = "show_schedule"
-        private const val KEY_SHOW_AGENTS = "show_agents"
+        private const val KEY_SHOW_APP_SHORTCUTS = "show_app_shortcuts"
+        private const val KEY_APP_SHORTCUTS = "app_shortcut_components"
         private const val KEY_PLACEMENT = "placement"
         private const val KEY_ALIGNMENT = "alignment"
         private const val KEY_TEXT_SIZE = "text_size"
@@ -87,7 +89,5 @@ class SettingsStore(context: Context) {
         private const val KEY_LOCATION_LABEL = "location_label"
         private const val KEY_CALENDAR_IDS = "calendar_ids"
         private const val KEY_CALENDARS_CONFIGURED = "calendars_configured"
-        private const val KEY_AGENT_TAP_TYPE = "agent_tap_type"
-        private const val KEY_AGENT_TAP_VALUE = "agent_tap_value"
     }
 }

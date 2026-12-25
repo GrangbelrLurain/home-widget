@@ -1,19 +1,14 @@
 package com.deletehorizon.homewidget.robolectric
 
-import com.deletehorizon.homewidget.pure.AgentBot
-import com.deletehorizon.homewidget.pure.AgentInfo
-import com.deletehorizon.homewidget.pure.AgentUsage
-import com.deletehorizon.homewidget.pure.BotState
+import android.content.ComponentName
+import com.deletehorizon.homewidget.data.AppIcons
 import com.deletehorizon.homewidget.pure.Dashboard
 import com.deletehorizon.homewidget.pure.DeviceEventRaw
 import com.deletehorizon.homewidget.pure.FetchStatus
 import com.deletehorizon.homewidget.pure.ItineraryItem
 import com.deletehorizon.homewidget.pure.KST
 import com.deletehorizon.homewidget.pure.Placement
-import com.deletehorizon.homewidget.pure.UsageStatus
-import com.deletehorizon.homewidget.pure.UsageWindow
 import com.deletehorizon.homewidget.pure.WeatherInfo
-import com.deletehorizon.homewidget.pure.WindowKind
 import com.deletehorizon.homewidget.pure.WidgetPrefs
 import com.deletehorizon.homewidget.widget.RenderModel
 import java.time.Instant
@@ -127,26 +122,6 @@ object WidgetFixtures {
                 false, 7, null, 1, 1, null,
             ),
         )
-        val agents = AgentInfo(
-            reportedAt = NOW.minusSeconds(5 * 60),
-            bots = listOf(
-                AgentBot("집사", BotState.WORKING, 2),
-                AgentBot("사서", BotState.IDLE, 0),
-            ),
-            usage = listOf(
-                AgentUsage(
-                    "claude", UsageStatus.OK,
-                    listOf(
-                        UsageWindow(WindowKind.SESSION, 16, NOW.plusSeconds(3600)),
-                        UsageWindow(WindowKind.WEEKLY, 10, null),
-                    ),
-                ),
-                AgentUsage(
-                    "antigravity", UsageStatus.OK,
-                    listOf(UsageWindow(WindowKind.SESSION, 50, null)),
-                ),
-            ),
-        )
         return RenderModel(
             prefs = WidgetPrefs(
                 baseUrl = "https://home-lab.example.com",
@@ -159,10 +134,39 @@ object WidgetFixtures {
                 timezone = "Asia/Seoul",
                 weather = weather,
                 itinerary = itinerary,
-                agents = agents,
             ),
             deviceEvents = devices,
             now = NOW,
         )
     }
+
+    /** Fake shortcut components (example packages only; never installed apps). */
+    val FAKE_SHORTCUTS: List<String> =
+        (1..6).map { "com.example.fakeapp$it/com.example.fakeapp$it.Activity$it" }
+
+    /** Seeds the icon cache with distinct solid-color fake icons at [sizePx]. */
+    fun seedFakeIcons(sizePx: Int) {
+        val colors = intArrayOf(
+            0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFFFDD835.toInt(),
+            0xFF43A047.toInt(), 0xFF1E88E5.toInt(), 0xFF8E24AA.toInt(),
+        )
+        FAKE_SHORTCUTS.forEachIndexed { index, flat ->
+            val bitmap = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(colors[index % colors.size])
+            AppIcons.seed(flat, sizePx, bitmap)
+        }
+    }
+
+    /** ComponentName for a fake shortcut flat string. */
+    fun fakeComponent(flat: String): ComponentName = ComponentName.unflattenFromString(flat)!!
+
+    /** [model] with the six fake shortcuts selected and the column enabled. */
+    fun withFakeShortcuts(model: RenderModel): RenderModel =
+        model.copy(
+            prefs = model.prefs.copy(
+                showAppShortcuts = true,
+                appShortcutComponents = FAKE_SHORTCUTS,
+            ),
+        )
 }

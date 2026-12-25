@@ -70,8 +70,9 @@
             android:exported="false" />
 
         <activity
-            android:name=".ui.AgentDetailActivity"
-            android:exported="false"
-            android:label="에이전트 상태" />
+            android:name=".ui.AllAppsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="전체 앱" />
     </application>
 </manifest>

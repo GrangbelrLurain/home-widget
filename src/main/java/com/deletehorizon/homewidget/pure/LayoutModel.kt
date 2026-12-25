@@ -4,10 +4,6 @@ enum class LayoutKind { COMPACT, COVER, TALL, UNFOLDED }
 
 data class LayoutSpec(
     val kind: LayoutKind,
-    /** Show the one-line bots summary. */
-    val showBotsLine: Boolean = true,
-    /** Show the usage + 갱신 line (with the refresh button). */
-    val showUsageLine: Boolean = true,
     /** Show the second weather line (today's high/low + PM grades). */
     val showWeatherDetail: Boolean = true,
     val widthDp: Double = 0.0,
@@ -37,7 +33,15 @@ object LayoutModel {
     private const val HEADER_SP = 15f
     private const val SECTION_MARGIN_DP = 10.0
     private const val DETAIL_TOP_MARGIN_DP = 2.0
-    private const val USAGE_TOP_MARGIN_DP = 2.0
+
+    /** App shortcut column shows only at or above this widget width. */
+    const val APP_COLUMN_MIN_WIDTH_DP = 300.0
+
+    /** Height charged per app icon slot (48dp touch target). */
+    const val APP_ICON_SLOT_DP = 48.0
+
+    /** Height charged for the trailing "전체 앱" button. */
+    const val ALL_APPS_BUTTON_DP = 48.0
 
     fun kindForSize(widthDp: Double, heightDp: Double): LayoutKind = when {
         widthDp >= 600.0 -> LayoutKind.UNFOLDED
@@ -91,51 +95,39 @@ object LayoutModel {
         val spec = when (kind) {
             LayoutKind.COMPACT -> when {
                 heightDp < 150.0 -> LayoutSpec(
-                    kind, showBotsLine = false, showUsageLine = false,
-                    showWeatherDetail = false,
+                    kind, showWeatherDetail = false,
                 )
                 else -> LayoutSpec(
-                    kind, showBotsLine = true, showUsageLine = false,
-                    showWeatherDetail = heightDp >= 350.0,
+                    kind, showWeatherDetail = heightDp >= 350.0,
                 )
             }
             LayoutKind.COVER -> when {
                 heightDp < 300.0 -> LayoutSpec(
-                    kind, showBotsLine = true, showUsageLine = false,
-                    showWeatherDetail = false,
+                    kind, showWeatherDetail = false,
                 )
-                // The 300dp-high entry cannot also hold the detail line at its
-                // key size (it clips the usage line), so the detail line only
-                // joins from 350dp up.
+                // Short-entry rule: the detail line only joins from 350dp up.
                 else -> LayoutSpec(
-                    kind, showBotsLine = true, showUsageLine = true,
-                    showWeatherDetail = heightDp >= 350.0,
+                    kind, showWeatherDetail = heightDp >= 350.0,
                 )
             }
             LayoutKind.TALL -> LayoutSpec(
-                kind, showBotsLine = true, showUsageLine = true,
-                showWeatherDetail = true,
+                kind, showWeatherDetail = true,
             )
             LayoutKind.UNFOLDED -> LayoutSpec(
-                kind, showBotsLine = true, showUsageLine = true,
-                showWeatherDetail = heightDp >= 350.0,
+                kind, showWeatherDetail = heightDp >= 350.0,
             )
         }
         return adjustForFontScale(spec.copy(widthDp = widthDp, heightDp = heightDp), fontScale)
     }
 
     /**
-     * At large font scales, short entries lose the weather detail line, then the
-     * usage line, then the bots line. The schedule row budget itself is computed
-     * from the scaled text sizes by [scheduleRowBudget], so it shrinks on its
-     * own at large font scales.
+     * At large font scales, short entries lose the weather detail line. The
+     * schedule row budget itself is computed from the scaled text sizes by
+     * [scheduleRowBudget], so it shrinks on its own at large font scales.
      */
     fun adjustForFontScale(spec: LayoutSpec, fontScale: Float): LayoutSpec =
         if (fontScale > 1.15f) {
-            val short = spec.heightDp in 1.0..300.0
             spec.copy(
-                showUsageLine = spec.showUsageLine && !short,
-                showBotsLine = spec.showBotsLine && spec.heightDp !in 1.0..200.0,
                 // Keep the detail line only where the extra line still fits.
                 showWeatherDetail = spec.showWeatherDetail &&
                     spec.heightDp !in 1.0..<450.0,
@@ -191,11 +183,6 @@ object LayoutModel {
         val bannerVisible: Boolean = false,
         val weatherRowVisible: Boolean = false,
         val weatherDetailVisible: Boolean = false,
-        /** The agents section will be shown at all. */
-        val agentsVisible: Boolean = false,
-        val botsLineVisible: Boolean = false,
-        val usageLineVisible: Boolean = false,
-        val agentsEmptyLineVisible: Boolean = false,
     )
 
     /**
@@ -208,39 +195,101 @@ object LayoutModel {
      *
      * On the unfolded layout the schedule lives in its own column, so only the
      * outer margins and the schedule section margin compete with it; on the
-     * single-column layouts the date/weather and agents sections are charged.
+     * single-column layouts the date/weather section is charged. (The app
+     * shortcut column sits beside the schedule, so it does not reduce the
+     * row budget; it only narrows the schedule width, where titles ellipsize.)
      */
     fun scheduleRowBudget(input: ScheduleSpaceInput): Int {
         if (!input.showSchedule || input.heightDp <= 0.0) return 0
         val scale = input.fontScale.coerceAtLeast(0.1f) * textScale(input.textSize)
         fun frameHeightDp(sp: Float): Double = sp * scale * LINE_HEIGHT_FACTOR + SHADOW_OFFSET_DP
-        val compact = input.kind == LayoutKind.COMPACT
-        val bodySp = if (compact) 13.5f else 14f
         val margin = effectiveMarginDp(input.heightDp, input.marginDp).toDouble()
         var fixed = 2.0 * margin + SECTION_MARGIN_DP
-        if (input.kind != LayoutKind.UNFOLDED) {
-            if (input.showDateWeather) {
-                val dateSp = if (compact) 14f else 28f
-                fixed += frameHeightDp(dateSp)
-                if (input.bannerVisible) fixed += frameHeightDp(13.5f)
-                if (input.weatherRowVisible) {
-                    val iconDp = if (compact) 14.0 else 22.0
-                    fixed += maxOf(iconDp, frameHeightDp(bodySp))
-                }
-                if (input.weatherDetailVisible) fixed += DETAIL_TOP_MARGIN_DP + frameHeightDp(bodySp)
-            }
-            if (input.agentsVisible) {
-                fixed += SECTION_MARGIN_DP
-                if (input.botsLineVisible) fixed += frameHeightDp(13.5f)
-                if (input.agentsEmptyLineVisible) fixed += frameHeightDp(13.5f)
-                if (input.usageLineVisible) fixed += USAGE_TOP_MARGIN_DP + frameHeightDp(13.5f)
-            }
+        if (input.kind != LayoutKind.UNFOLDED && input.showDateWeather) {
+            fixed += dateSectionHeightDp(
+                kind = input.kind,
+                scale = scale,
+                bannerVisible = input.bannerVisible,
+                weatherRowVisible = input.weatherRowVisible,
+                weatherDetailVisible = input.weatherDetailVisible,
+            )
         }
         val rowUnitDp = frameHeightDp(HEADER_SP)
         val available = input.heightDp - fixed
         if (available < rowUnitDp) return 0
         return kotlin.math.floor(available / rowUnitDp).toInt()
             .coerceIn(0, MAX_SCHEDULE_SLOTS)
+    }
+
+    private fun dateSectionHeightDp(
+        kind: LayoutKind,
+        scale: Float,
+        bannerVisible: Boolean,
+        weatherRowVisible: Boolean,
+        weatherDetailVisible: Boolean,
+    ): Double {
+        fun frameHeightDp(sp: Float): Double = sp * scale * LINE_HEIGHT_FACTOR + SHADOW_OFFSET_DP
+        val compact = kind == LayoutKind.COMPACT
+        val bodySp = if (compact) 13.5f else 14f
+        var height = frameHeightDp(if (compact) 14f else 28f)
+        if (bannerVisible) height += frameHeightDp(13.5f)
+        if (weatherRowVisible) {
+            val iconDp = if (compact) 14.0 else 22.0
+            height += maxOf(iconDp, frameHeightDp(bodySp))
+        }
+        if (weatherDetailVisible) height += DETAIL_TOP_MARGIN_DP + frameHeightDp(bodySp)
+        return height
+    }
+
+    /** Inputs for the right-hand app shortcut column plan. */
+    data class AppColumnInput(
+        val kind: LayoutKind,
+        val widthDp: Double,
+        val heightDp: Double,
+        val fontScale: Float = 1f,
+        val textSize: TextSizeSetting = TextSizeSetting.NORMAL,
+        val marginDp: Int = 20,
+        /** The user-facing "앱 바로가기" display toggle. */
+        val enabled: Boolean = true,
+        val showDateWeather: Boolean = true,
+        val bannerVisible: Boolean = false,
+        val weatherRowVisible: Boolean = false,
+        val weatherDetailVisible: Boolean = false,
+        /** Number of selected shortcut apps (before render-time skipping). */
+        val selectedCount: Int = 0,
+    )
+
+    data class AppColumnPlan(val visible: Boolean, val iconCount: Int)
+
+    /**
+     * Whether the app column shows and how many of its icon slots are filled.
+     * The column is only for widgets at least [APP_COLUMN_MIN_WIDTH_DP] wide;
+     * when the height is short the icon count shrinks first and the
+     * "전체 앱" button (charged [ALL_APPS_BUTTON_DP]) always remains last.
+     * With nothing selected the button alone shows.
+     */
+    fun appShortcutsPlan(input: AppColumnInput): AppColumnPlan {
+        if (!input.enabled || input.widthDp < APP_COLUMN_MIN_WIDTH_DP || input.heightDp <= 0.0) {
+            return AppColumnPlan(visible = false, iconCount = 0)
+        }
+        val scale = input.fontScale.coerceAtLeast(0.1f) * textScale(input.textSize)
+        val margin = effectiveMarginDp(input.heightDp, input.marginDp).toDouble()
+        var fixed = 2.0 * margin + SECTION_MARGIN_DP
+        if (input.kind != LayoutKind.UNFOLDED && input.showDateWeather) {
+            fixed += dateSectionHeightDp(
+                kind = input.kind,
+                scale = scale,
+                bannerVisible = input.bannerVisible,
+                weatherRowVisible = input.weatherRowVisible,
+                weatherDetailVisible = input.weatherDetailVisible,
+            )
+        }
+        val available = input.heightDp - fixed
+        if (available < ALL_APPS_BUTTON_DP) return AppColumnPlan(visible = false, iconCount = 0)
+        val byHeight = kotlin.math.floor((available - ALL_APPS_BUTTON_DP) / APP_ICON_SLOT_DP).toInt()
+        val count = minOf(byHeight, input.selectedCount, AppShortcutLogic.MAX_APP_SHORTCUTS)
+            .coerceAtLeast(0)
+        return AppColumnPlan(visible = true, iconCount = count)
     }
 
     fun textScale(setting: TextSizeSetting): Float = when (setting) {

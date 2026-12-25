@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">홈 대시보드</string>
-    <string name="widget_description">날씨와 일정, 에이전트 상태를 배경 위에 투명하게 보여줍니다</string>
+    <string name="widget_description">날씨와 일정, 자주 쓰는 앱을 배경 위에 투명하게 보여줍니다</string>
     <string name="weather_icon_desc">날씨 아이콘</string>
     <string name="refresh_desc">새로고침</string>
     <string name="attribution_open_meteo">Open-Meteo</string>
+    <string name="all_apps_label">전체 앱</string>
+    <string name="app_shortcut_desc">앱 바로가기</string>
 </resources>

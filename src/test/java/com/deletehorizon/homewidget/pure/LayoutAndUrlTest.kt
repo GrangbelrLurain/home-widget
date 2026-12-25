@@ -54,11 +54,8 @@ class LayoutAndUrlTest {
     fun specsDeriveSectionFlagsFromHeight() {
         // Schedule rows are no longer a fixed cap in the spec; they are derived
         // from the remaining height by scheduleRowBudget (tested below).
-        assertFalse(LayoutModel.specForSize(110.0, 55.0).showBotsLine)
-        assertFalse(LayoutModel.specForSize(110.0, 55.0).showUsageLine)
-        assertFalse(LayoutModel.specForSize(110.0, 110.0).showBotsLine)
-        assertFalse(LayoutModel.specForSize(110.0, 110.0).showUsageLine)
-        assertTrue(LayoutModel.specForSize(300.0, 450.0).showUsageLine)
+        assertFalse(LayoutModel.specForSize(110.0, 55.0).showWeatherDetail)
+        assertFalse(LayoutModel.specForSize(110.0, 110.0).showWeatherDetail)
     }
 
     private fun spaceInput(
@@ -69,7 +66,6 @@ class LayoutAndUrlTest {
         marginDp: Int = 20,
         showDateWeather: Boolean = true,
         weatherDetailVisible: Boolean = heightDp >= 350.0,
-        agentsVisible: Boolean = true,
     ) = LayoutModel.ScheduleSpaceInput(
         kind = LayoutModel.kindForSize(widthDp, heightDp),
         widthDp = widthDp,
@@ -80,9 +76,6 @@ class LayoutAndUrlTest {
         showDateWeather = showDateWeather,
         weatherRowVisible = showDateWeather && widthDp >= 200.0 && heightDp > 79.0,
         weatherDetailVisible = weatherDetailVisible,
-        agentsVisible = agentsVisible,
-        botsLineVisible = agentsVisible,
-        usageLineVisible = agentsVisible,
     )
 
     @Test
@@ -91,7 +84,7 @@ class LayoutAndUrlTest {
         val at500 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 500.0))
         val at700 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 700.0))
         val at840 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 840.0))
-        assertTrue("300dp budget=$at300", at300 in 1..6)
+        assertTrue("300dp budget=$at300", at300 in 1..10)
         assertTrue("500dp budget=$at500 should exceed 300dp", at500 > at300)
         assertTrue("700dp budget=$at700 should exceed 500dp", at700 > at500)
         // A long cover screen holds a full multi-day list (21 items + headers).
@@ -134,11 +127,6 @@ class LayoutAndUrlTest {
     @Test
     fun scheduleRowBudgetUsesHeightFreedByHiddenSections() {
         val h = 700.0
-        val withAgents = LayoutModel.scheduleRowBudget(spaceInput(360.0, h))
-        val withoutAgents = LayoutModel.scheduleRowBudget(
-            spaceInput(360.0, h, agentsVisible = false),
-        )
-        assertTrue("no-agents=$withoutAgents with-agents=$withAgents", withoutAgents > withAgents)
         val withDetail = LayoutModel.scheduleRowBudget(
             spaceInput(360.0, h, weatherDetailVisible = true),
         )
@@ -152,21 +140,79 @@ class LayoutAndUrlTest {
         assertTrue("no-date=$withoutDate with-date=$withDetail", withoutDate > withDetail)
         // Wider margin leaves less room.
         val wideMargin = LayoutModel.scheduleRowBudget(spaceInput(360.0, h, marginDp = 32))
-        assertTrue("margin32=$wideMargin margin20=$withAgents", wideMargin < withAgents)
+        assertTrue("margin32=$wideMargin margin20=$withDetail", wideMargin < withDetail)
     }
 
     @Test
     fun scheduleRowBudgetUnfoldedUsesOnlyScheduleColumn() {
         val withLeft = LayoutModel.scheduleRowBudget(
-            spaceInput(750.0, 700.0, agentsVisible = true),
+            spaceInput(750.0, 700.0),
         )
         val withoutLeft = LayoutModel.scheduleRowBudget(
-            spaceInput(
-                750.0, 700.0, agentsVisible = false, weatherDetailVisible = false,
-            ),
+            spaceInput(750.0, 700.0, weatherDetailVisible = false),
         )
         assertEquals(withLeft, withoutLeft)
         assertTrue("unfolded 750x700 budget=$withLeft", withLeft >= 20)
+    }
+
+    private fun appInput(
+        widthDp: Double,
+        heightDp: Double,
+        enabled: Boolean = true,
+        selectedCount: Int = 6,
+        fontScale: Float = 1f,
+        textSize: TextSizeSetting = TextSizeSetting.NORMAL,
+    ) = LayoutModel.AppColumnInput(
+        kind = LayoutModel.kindForSize(widthDp, heightDp),
+        widthDp = widthDp,
+        heightDp = heightDp,
+        fontScale = fontScale,
+        textSize = textSize,
+        enabled = enabled,
+        weatherRowVisible = heightDp > 79.0,
+        weatherDetailVisible = heightDp >= 350.0,
+        selectedCount = selectedCount,
+    )
+
+    @Test
+    fun appShortcutsPlanWidthToggleAndHeight() {
+        // Width gate and the user toggle.
+        assertEquals(
+            LayoutModel.AppColumnPlan(false, 0),
+            LayoutModel.appShortcutsPlan(appInput(299.0, 700.0)),
+        )
+        assertEquals(
+            LayoutModel.AppColumnPlan(false, 0),
+            LayoutModel.appShortcutsPlan(appInput(360.0, 700.0, enabled = false)),
+        )
+        // Tall widgets fit all six icons; short ones shrink the count but the
+        // plan stays visible (the 전체 앱 button remains).
+        assertEquals(
+            LayoutModel.AppColumnPlan(true, 6),
+            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0)),
+        )
+        val at500 = LayoutModel.appShortcutsPlan(appInput(360.0, 500.0))
+        assertEquals(LayoutModel.AppColumnPlan(true, 6), at500)
+        val at300 = LayoutModel.appShortcutsPlan(appInput(360.0, 300.0))
+        assertTrue("300dp plan=$at300", at300.visible && at300.iconCount < at500.iconCount)
+        // Nothing selected: button only.
+        assertEquals(
+            LayoutModel.AppColumnPlan(true, 0),
+            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 0)),
+        )
+        // Fewer selected than slots.
+        assertEquals(
+            2,
+            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 2)).iconCount,
+        )
+        // Larger text prices the date section taller, so fewer icons fit.
+        val largeText = LayoutModel.appShortcutsPlan(
+            appInput(360.0, 500.0, fontScale = 1.3f, textSize = TextSizeSetting.LARGE),
+        )
+        assertTrue("large=$largeText normal=$at500", largeText.iconCount <= at500.iconCount)
+        // Unfolded: the left date/weather column does not compete.
+        val unfolded = LayoutModel.appShortcutsPlan(appInput(750.0, 700.0))
+        assertEquals(LayoutModel.AppColumnPlan(true, 6), unfolded)
     }
 
     @Test

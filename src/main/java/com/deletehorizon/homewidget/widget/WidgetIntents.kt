@@ -4,11 +4,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.content.ComponentName
 import com.deletehorizon.homewidget.data.DeviceCalendarReader
-import com.deletehorizon.homewidget.pure.AgentTapType
-import com.deletehorizon.homewidget.pure.UrlPolicy
-import com.deletehorizon.homewidget.pure.WidgetPrefs
-import com.deletehorizon.homewidget.ui.AgentDetailActivity
+import com.deletehorizon.homewidget.ui.AllAppsActivity
 import java.time.Instant
 
 object WidgetIntents {
@@ -70,26 +68,19 @@ object WidgetIntents {
     fun serverUrlIntent(url: String): Intent? =
         Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 
-    fun agentsIntent(context: Context, prefs: WidgetPrefs): Intent {
-        val internal = Intent(context, AgentDetailActivity::class.java).apply {
+    /** Shortcut tap: launch this explicit app component in a new task. */
+    fun appIntent(component: ComponentName): Intent =
+        Intent(Intent.ACTION_MAIN).apply {
+            this.component = component
+            addCategory(Intent.CATEGORY_LAUNCHER)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return when (prefs.agentTapType) {
-            AgentTapType.INTERNAL -> internal
-            AgentTapType.APP -> {
-                val pkg = prefs.agentTapValue.trim()
-                if (pkg.isEmpty()) internal
-                else context.packageManager.getLaunchIntentForPackage(pkg) ?: internal
-            }
-            AgentTapType.URL -> {
-                if (UrlPolicy.isHttpsUrl(prefs.agentTapValue)) {
-                    Intent(Intent.ACTION_VIEW, Uri.parse(prefs.agentTapValue.trim())).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                } else internal
-            }
+
+    /** "전체 앱" tap: the in-app all-apps screen. */
+    fun allAppsIntent(context: Context): Intent =
+        Intent(context, AllAppsActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-    }
 
     /** Attribution link target (Open-Meteo licence: a link next to displayed data). */
     fun openMeteoIntent(): Intent =

@@ -148,6 +148,13 @@
                     android:layout_width="0dp"
                     android:layout_height="0dp"
                     android:layout_weight="1" />
+                <ImageView
+                    android:id="@+id/button_refresh"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/refresh_desc"
+                    android:src="@drawable/ic_refresh" />
             </LinearLayout>
 
             <FrameLayout
@@ -178,10 +185,17 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/section_schedule"
+            android:id="@+id/row_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
+            android:id="@+id/section_schedule"
+            android:layout_width="0dp"
+                android:layout_weight="1"
+            android:layout_height="wrap_content"
             android:orientation="vertical">
 
             <LinearLayout
@@ -193,6 +207,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_1"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -221,7 +236,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_1_shadow"
@@ -274,6 +290,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_2"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -302,7 +319,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_2_shadow"
@@ -355,6 +373,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_3"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -383,7 +402,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_3_shadow"
@@ -436,6 +456,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_4"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -464,7 +485,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_4_shadow"
@@ -517,6 +539,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_5"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -545,7 +568,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_5_shadow"
@@ -598,6 +622,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_6"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -626,7 +651,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_6_shadow"
@@ -679,6 +705,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_7"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -707,7 +734,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_7_shadow"
@@ -761,6 +789,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_8"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -789,7 +818,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_8_shadow"
@@ -843,6 +873,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_9"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -871,7 +902,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_9_shadow"
@@ -925,6 +957,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_10"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -953,7 +986,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_10_shadow"
@@ -1007,6 +1041,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_11"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1035,7 +1070,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_11_shadow"
@@ -1089,6 +1125,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_12"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1117,7 +1154,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_12_shadow"
@@ -1171,6 +1209,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_13"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1199,7 +1238,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_13_shadow"
@@ -1253,6 +1293,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_14"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1281,7 +1322,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_14_shadow"
@@ -1335,6 +1377,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_15"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1363,7 +1406,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_15_shadow"
@@ -1417,6 +1461,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_16"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1445,7 +1490,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_16_shadow"
@@ -1499,6 +1545,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_17"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1527,7 +1574,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_17_shadow"
@@ -1581,6 +1629,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_18"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1609,7 +1658,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_18_shadow"
@@ -1663,6 +1713,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_19"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1691,7 +1742,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_19_shadow"
@@ -1745,6 +1797,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_20"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1773,7 +1826,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_20_shadow"
@@ -1827,6 +1881,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_21"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1855,7 +1910,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_21_shadow"
@@ -1909,6 +1965,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_22"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -1937,7 +1994,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_22_shadow"
@@ -1991,6 +2049,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_23"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2019,7 +2078,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_23_shadow"
@@ -2073,6 +2133,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_24"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2101,7 +2162,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_24_shadow"
@@ -2155,6 +2217,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_25"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2183,7 +2246,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_25_shadow"
@@ -2237,6 +2301,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_26"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2265,7 +2330,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_26_shadow"
@@ -2319,6 +2385,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_27"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2347,7 +2414,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_27_shadow"
@@ -2401,6 +2469,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_28"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2429,7 +2498,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_28_shadow"
@@ -2483,6 +2553,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_29"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2511,7 +2582,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_29_shadow"
@@ -2565,6 +2637,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_30"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2593,7 +2666,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_30_shadow"
@@ -2647,6 +2721,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_31"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2675,7 +2750,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_31_shadow"
@@ -2729,6 +2805,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_32"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2757,7 +2834,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_32_shadow"
@@ -2811,6 +2889,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_33"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2839,7 +2918,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_33_shadow"
@@ -2893,6 +2973,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_34"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -2921,7 +3002,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_34_shadow"
@@ -2975,6 +3057,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_35"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3003,7 +3086,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_35_shadow"
@@ -3057,6 +3141,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_36"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3085,7 +3170,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_36_shadow"
@@ -3139,6 +3225,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_37"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3167,7 +3254,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_37_shadow"
@@ -3221,6 +3309,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_38"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3249,7 +3338,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_38_shadow"
@@ -3303,6 +3393,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_39"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3331,7 +3422,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_39_shadow"
@@ -3385,6 +3477,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_40"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3413,7 +3506,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_40_shadow"
@@ -3467,6 +3561,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_41"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3495,7 +3590,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_41_shadow"
@@ -3549,6 +3645,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_42"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3577,7 +3674,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_42_shadow"
@@ -3631,6 +3729,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_43"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3659,7 +3758,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_43_shadow"
@@ -3713,6 +3813,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_44"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3741,7 +3842,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_44_shadow"
@@ -3795,6 +3897,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_45"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3823,7 +3926,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_45_shadow"
@@ -3877,6 +3981,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_46"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3905,7 +4010,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_46_shadow"
@@ -3959,6 +4065,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_47"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -3987,7 +4094,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_47_shadow"
@@ -4041,6 +4149,7 @@
 
                 <FrameLayout
                     android:id="@+id/row_schedule_time_48"
+                    android:layout_gravity="bottom"
                     android:layout_width="54dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp">
@@ -4069,7 +4178,8 @@
                 <FrameLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:layout_gravity="bottom">
 
                     <TextView
                         android:id="@+id/text_schedule_48_shadow"
@@ -4140,112 +4250,81 @@
             </FrameLayout>
         </LinearLayout>
 
+            <LinearLayout
+                android:id="@+id/section_app_shortcuts"
+                android:layout_width="48dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/app_shortcut_1"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:padding="4dp"
+                        android:contentDescription="@string/app_shortcut_desc"
+                        android:visibility="gone" />
+
+                    <ImageView
+                        android:id="@+id/app_shortcut_2"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:padding="4dp"
+                        android:contentDescription="@string/app_shortcut_desc"
+                        android:visibility="gone" />
+
+                    <ImageView
+                        android:id="@+id/app_shortcut_3"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:padding="4dp"
+                        android:contentDescription="@string/app_shortcut_desc"
+                        android:visibility="gone" />
+
+                    <ImageView
+                        android:id="@+id/app_shortcut_4"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:padding="4dp"
+                        android:contentDescription="@string/app_shortcut_desc"
+                        android:visibility="gone" />
+
+                    <ImageView
+                        android:id="@+id/app_shortcut_5"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:padding="4dp"
+                        android:contentDescription="@string/app_shortcut_desc"
+                        android:visibility="gone" />
+
+                    <ImageView
+                        android:id="@+id/app_shortcut_6"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:padding="4dp"
+                        android:contentDescription="@string/app_shortcut_desc"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/button_all_apps"
+                        style="@style/WidgetSmall"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="@string/all_apps_label"
+                        android:visibility="gone" />
+
+            </LinearLayout>
+        </LinearLayout>
+
         <TextView
             android:id="@+id/spacer_mid"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1" />
-
-        <LinearLayout
-            android:id="@+id/section_agents"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="vertical">
-
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <TextView
-                    android:id="@+id/text_agent_1_shadow"
-                    style="@style/WidgetSmall"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="2dp"
-                    android:layout_marginTop="2dp"
-                    android:importantForAccessibility="no"
-                    android:textColor="#E6000000"
-                    android:ellipsize="end"
-                    android:maxLines="1" />
-
-                <TextView
-                    android:id="@+id/text_agent_1"
-                    style="@style/WidgetSmall"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1" />
-            </FrameLayout>
-
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <TextView
-                    android:id="@+id/text_agents_empty_shadow"
-                    style="@style/WidgetSmall"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="2dp"
-                    android:layout_marginTop="2dp"
-                    android:importantForAccessibility="no"
-                    android:textColor="#E6000000"
-                    android:ellipsize="end"
-                    android:maxLines="1" />
-
-                <TextView
-                    android:id="@+id/text_agents_empty"
-                    style="@style/WidgetSmall"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1" />
-            </FrameLayout>
-
-            <LinearLayout
-                android:id="@+id/row_usage_line"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <FrameLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1">
-
-                    <TextView
-                        android:id="@+id/text_usage_1_shadow"
-                        style="@style/WidgetSmall"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="2dp"
-                        android:layout_marginTop="2dp"
-                        android:importantForAccessibility="no"
-                        android:textColor="#E6000000"
-                        android:ellipsize="end"
-                        android:maxLines="1" />
-
-                    <TextView
-                        android:id="@+id/text_usage_1"
-                        style="@style/WidgetSmall"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1" />
-                </FrameLayout>
-
-                <ImageView
-                    android:id="@+id/button_refresh"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:layout_marginStart="8dp"
-                    android:contentDescription="@string/refresh_desc"
-                    android:src="@drawable/ic_refresh" />
-            </LinearLayout>
-        </LinearLayout>
 
         <TextView
             android:id="@+id/spacer_bottom"

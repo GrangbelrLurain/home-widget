@@ -56,6 +56,63 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun settingsWrittenBy13ArePreservedWithShortcutDefaults() {
+        // Exactly what 1.3.0 wrote, including its since-removed agents keys.
+        val prefs = context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        prefs.edit()
+            .putString("base_url", "https://example.com")
+            .putBoolean("show_date_weather", false)
+            .putBoolean("show_schedule", true)
+            .putBoolean("show_agents", false)
+            .putString("placement", "BOTTOM")
+            .putString("alignment", "RIGHT")
+            .putString("text_size", "SMALL")
+            .putInt("margin_dp", 16)
+            .putBoolean("margin_migrated_to_20", true)
+            .putFloat("lat", 35.1796f)
+            .putFloat("lon", 129.0756f)
+            .putString("location_label", "부산")
+            .putStringSet("calendar_ids", setOf("7", "9"))
+            .putBoolean("calendars_configured", true)
+            .putString("agent_tap_type", "APP")
+            .putString("agent_tap_value", "com.example.something")
+            .commit()
+
+        val loaded = SettingsStore(context).load()
+        assertEquals("https://example.com", loaded.baseUrl)
+        assertEquals(false, loaded.showDateWeather)
+        assertEquals(true, loaded.showSchedule)
+        assertEquals(com.deletehorizon.homewidget.pure.Placement.BOTTOM, loaded.placement)
+        assertEquals(
+            com.deletehorizon.homewidget.pure.TextAlignmentSetting.RIGHT,
+            loaded.alignment,
+        )
+        assertEquals(com.deletehorizon.homewidget.pure.TextSizeSetting.SMALL, loaded.textSize)
+        assertEquals(16, loaded.marginDp)
+        assertEquals(35.1796, loaded.latitude, 0.001)
+        assertEquals(129.0756, loaded.longitude, 0.001)
+        assertEquals("부산", loaded.locationLabel)
+        assertEquals(setOf(7L, 9L), loaded.selectedCalendarIds)
+        assertEquals(true, loaded.calendarsConfigured)
+        // New shortcut settings default on first load after the update.
+        assertEquals(true, loaded.showAppShortcuts)
+        assertEquals(emptyList<String>(), loaded.appShortcutComponents)
+    }
+
+    @Test
+    fun shortcutSelectionRoundTripsInOrder() {
+        val prefs = context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = SettingsStore(context)
+        val components = listOf("com.example.b/.B", "com.example.a/.A")
+        store.save(store.load().copy(appShortcutComponents = components, showAppShortcuts = false))
+        val loaded = SettingsStore(context).load()
+        assertEquals(components, loaded.appShortcutComponents)
+        assertEquals(false, loaded.showAppShortcuts)
+    }
+
+    @Test
     fun freshInstallDefaultsToMargin20() {
         context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
             .edit().clear().commit()

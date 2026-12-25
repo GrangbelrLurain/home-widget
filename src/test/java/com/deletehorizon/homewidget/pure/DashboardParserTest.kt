@@ -89,11 +89,7 @@ class DashboardParserTest {
         assertEquals(LocalTime.of(15, 0), d.itinerary[0].startTime)
         assertNull(d.itinerary[1].startTime)
         assertNull(d.itinerary[1].placeName)
-        assertEquals(2, d.agents!!.bots.size)
-        assertEquals(BotState.WORKING, d.agents!!.bots[0].state)
-        assertEquals(28, d.agents!!.usage[0].windows[0].usedPercent)
-        assertEquals(Instant.parse("2026-12-23T05:00:00.000Z"), d.agents!!.usage[0].windows[0].resetsAt)
-        assertEquals(UsageStatus.UNAVAILABLE, d.agents!!.usage[1].status)
+        // The "agents" field in fullJson is ignored: parsing succeeds without it.
     }
 
     @Test
@@ -101,7 +97,6 @@ class DashboardParserTest {
         val d = DashboardParser.parse("""{"v":1,"weather":null,"itinerary":[],"agents":null}""")
         assertNotNull(d)
         assertNull(d!!.weather)
-        assertNull(d.agents)
         assertTrue(d.itinerary.isEmpty())
     }
 
@@ -110,7 +105,6 @@ class DashboardParserTest {
         val d = DashboardParser.parse("""{"something":123}""")
         assertNotNull(d)
         assertNull(d!!.weather)
-        assertNull(d.agents)
     }
 
     @Test

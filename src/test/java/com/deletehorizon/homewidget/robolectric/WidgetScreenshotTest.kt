@@ -9,22 +9,25 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
-import com.deletehorizon.homewidget.pure.AgentBot
-import com.deletehorizon.homewidget.pure.AgentInfo
-import com.deletehorizon.homewidget.pure.AgentUsage
-import com.deletehorizon.homewidget.pure.BotState
 import com.deletehorizon.homewidget.pure.DeviceEventRaw
 import com.deletehorizon.homewidget.pure.FetchStatus
 import com.deletehorizon.homewidget.pure.ItineraryItem
 import com.deletehorizon.homewidget.pure.LayoutModel
-import com.deletehorizon.homewidget.pure.UsageStatus
-import com.deletehorizon.homewidget.pure.UsageWindow
-import com.deletehorizon.homewidget.pure.WindowKind
+import com.deletehorizon.homewidget.pure.PmGrade
+import com.deletehorizon.homewidget.R
+import com.deletehorizon.homewidget.data.AppIcons
+import com.deletehorizon.homewidget.data.SettingsStore
+import com.deletehorizon.homewidget.pure.WidgetPrefs
+import com.deletehorizon.homewidget.ui.AllAppsActivity
+import com.deletehorizon.homewidget.ui.AppListItem
+import com.deletehorizon.homewidget.ui.SettingsActivity
 import com.deletehorizon.homewidget.widget.RenderModel
 import com.deletehorizon.homewidget.widget.WidgetRenderer
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -34,8 +37,8 @@ import java.time.LocalTime
 
 /**
  * Renders the cover (360x700) and unfolded (750x700) sizes over white, dark
- * and busy leafy/brick synthetic backgrounds for four scenarios (normal,
- * unconfigured, long titles with many events, stale agents with heavy usage),
+ * and busy leafy/brick synthetic backgrounds for several scenarios (normal,
+ * unconfigured, long titles with many events, offline-old with bad PM grades),
  * saving PNGs to docs/screenshots/ with fictional data.
  *
  * When a Korean font is available outside the repo (for example under
@@ -131,7 +134,8 @@ class WidgetScreenshotTest {
             ?: krFont?.let { Typeface.createFromFile(it) }
         val boldTypeface = cjkBold?.let { Typeface.createFromFile(it) }
             ?: regularTypeface?.let { Typeface.create(it, Typeface.BOLD) }
-        val model = WidgetFixtures.filledModel(marginDp = 20)
+        WidgetFixtures.seedFakeIcons((40 * 2f).toInt())
+        val model = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
         val fillSizes = listOf(
             Triple("cover-360x840", 360, 840),
             Triple("cover-360x500", 360, 500),
@@ -214,21 +218,18 @@ class WidgetScreenshotTest {
                 )
             }
             Scenario.STALE -> {
-                val staleAgents = AgentInfo(
-                    reportedAt = WidgetFixtures.NOW.minusSeconds(2 * 3600),
-                    bots = listOf(
-                        AgentBot("집사", BotState.WORKING, 2),
-                        AgentBot("사서", BotState.NEEDS_ATTENTION, 0),
-                    ),
-                    usage = listOf(
-                        AgentUsage(
-                            "claude", UsageStatus.OK,
-                            listOf(UsageWindow(WindowKind.SESSION, 95, WidgetFixtures.NOW.plusSeconds(3600))),
+                // Agents are gone; this scenario now shows an offline-old cache
+                // with bad PM grades (the ⚠ weather detail prefix).
+                base.copy(
+                    status = FetchStatus.OFFLINE,
+                    fetchedAt = WidgetFixtures.NOW.minusSeconds(2 * 3600),
+                    dashboard = base.dashboard?.copy(
+                        weather = base.dashboard.weather?.copy(
+                            pm10Grade = PmGrade.BAD,
+                            pm25Grade = PmGrade.VERY_BAD,
                         ),
-                        AgentUsage("antigravity", UsageStatus.UNAVAILABLE, emptyList()),
                     ),
                 )
-                base.copy(dashboard = base.dashboard?.copy(agents = staleAgents))
             }
         }
     }
@@ -258,6 +259,111 @@ class WidgetScreenshotTest {
             dir = dir.parentFile
         }
         return File("docs/screenshots")
+    }
+
+    private fun screenshotFonts(): Pair<Typeface?, Typeface?> {
+        val cjkRegular = fontFile("NotoSansCJKkr-Regular.otf")
+        val cjkBold = fontFile("NotoSansCJKkr-Bold.otf")
+        val krFont = fontFile("NotoSansKR.ttf")
+        val regular = cjkRegular?.let { Typeface.createFromFile(it) }
+            ?: krFont?.let { Typeface.createFromFile(it) }
+        val bold = cjkBold?.let { Typeface.createFromFile(it) }
+            ?: regular?.let { Typeface.create(it, Typeface.BOLD) }
+        return regular to bold
+    }
+
+    private fun drawActivityToPng(
+        decor: View,
+        wPx: Int,
+        hPx: Int,
+        bg: Bg,
+        file: File,
+    ) {
+        decor.measure(
+            View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
+        )
+        decor.layout(0, 0, wPx, hPx)
+        val bitmap = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawBackground(canvas, wPx, hPx, bg)
+        decor.draw(canvas)
+        FileOutputStream(file).use { out ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+        }
+        bitmap.recycle()
+        println("screenshot saved: ${file.absolutePath}")
+    }
+
+    @Test
+    fun renderAllAppsScreenshot() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val outDir = screenshotsDir().apply { mkdirs() }
+        val (regular, bold) = screenshotFonts()
+        val controller = Robolectric.buildActivity(AllAppsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        // Let the IO loader settle (shadow PM returns no apps), then inject fakes.
+        Thread.sleep(300)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        WidgetFixtures.seedFakeIcons(80)
+        val labels = listOf(
+            "가짜 지도", "가짜 메일", "가짜 시계", "가짜 카메라", "가짜 음악", "가짜 사진",
+        )
+        val items = labels.mapIndexed { i, label ->
+            val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[i % 6])
+            AppListItem(label, component, AppIcons.bitmap(context, component, 80))
+        }
+        activity.showApps(items)
+        if (regular != null) applyFont(activity.window.decorView, regular, bold)
+        drawActivityToPng(
+            activity.window.decorView, 720, 1280, Bg.BUSY,
+            File(outDir, "all_apps_screen.png"),
+        )
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun renderSettingsShortcutsScreenshot() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val outDir = screenshotsDir().apply { mkdirs() }
+        val (regular, bold) = screenshotFonts()
+        SettingsStore(context).save(
+            WidgetPrefs(appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS),
+        )
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        Thread.sleep(300)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (regular != null) applyFont(activity.window.decorView, regular, bold)
+        val decor = activity.window.decorView
+        decor.measure(
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1400, View.MeasureSpec.EXACTLY),
+        )
+        decor.layout(0, 0, 720, 1400)
+        val scroll = activity.findViewById<android.widget.ScrollView>(R.id.settings_scroll)
+        val target = activity.findViewById<View>(R.id.app_shortcut_list)
+        scroll.scrollTo(0, (target.top - 140).coerceAtLeast(0))
+        val bitmap = Bitmap.createBitmap(720, 1400, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawBackground(canvas, 720, 1400, Bg.BUSY)
+        decor.draw(canvas)
+        FileOutputStream(File(outDir, "settings_app_shortcuts.png")).use { out ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+        }
+        bitmap.recycle()
+        println("screenshot saved: settings_app_shortcuts.png")
+        controller.pause().stop().destroy()
     }
 
     private fun drawBackground(canvas: Canvas, w: Int, h: Int, bg: Bg) {

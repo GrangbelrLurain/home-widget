@@ -27,7 +27,10 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.deletehorizon.homewidget.R
+import android.content.ComponentName
+import android.view.Gravity
 import com.deletehorizon.homewidget.data.ApkIdentityReader
+import com.deletehorizon.homewidget.data.AppIcons
 import com.deletehorizon.homewidget.data.AppInstaller
 import com.deletehorizon.homewidget.data.AppVersionInfo
 import com.deletehorizon.homewidget.data.CalendarInfo
@@ -45,7 +48,8 @@ import com.deletehorizon.homewidget.data.UpdateDownloadOutcome
 import com.deletehorizon.homewidget.data.UpdateDownloader
 import com.deletehorizon.homewidget.data.UpdateNotifier
 import com.deletehorizon.homewidget.data.UpdateStateStore
-import com.deletehorizon.homewidget.pure.AgentTapType
+import com.deletehorizon.homewidget.pure.AppChoice
+import com.deletehorizon.homewidget.pure.AppShortcutLogic
 import com.deletehorizon.homewidget.pure.ApkVerifier
 import com.deletehorizon.homewidget.pure.AppVersion
 import com.deletehorizon.homewidget.pure.CITY_PRESETS
@@ -76,7 +80,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var calendars: List<CalendarInfo> = emptyList()
-    private var launcherApps: List<Pair<String, String>> = emptyList() // label to package
+    private var pickableApps: List<AppChoice> = emptyList()
+    private var selectedShortcuts: MutableList<AppChoice> = mutableListOf()
 
     private lateinit var inputBaseUrl: EditText
     private lateinit var inputToken: EditText
@@ -90,15 +95,17 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var calendarList: LinearLayout
     private lateinit var checkDate: CheckBox
     private lateinit var checkSchedule: CheckBox
-    private lateinit var checkAgents: CheckBox
+    private lateinit var checkAppShortcuts: CheckBox
+    private lateinit var spinnerAppPick: Spinner
+    private lateinit var buttonAppAdd: Button
+    private lateinit var textAppShortcutLimit: TextView
+    private lateinit var textAppShortcutEmpty: TextView
+    private lateinit var appShortcutList: LinearLayout
     private lateinit var groupPlacement: RadioGroup
     private lateinit var groupAlignment: RadioGroup
     private lateinit var groupTextSize: RadioGroup
     private lateinit var textMarginLabel: TextView
     private lateinit var seekMargin: SeekBar
-    private lateinit var groupAgentTap: RadioGroup
-    private lateinit var spinnerAgentApp: Spinner
-    private lateinit var inputAgentUrl: EditText
     private lateinit var textSavedResult: TextView
     private lateinit var settingsScroll: ScrollView
     private lateinit var sectionAppUpdate: View
@@ -145,7 +152,8 @@ class SettingsActivity : AppCompatActivity() {
         val prefs = SettingsStore(this).load()
         fillFrom(prefs)
         refreshTokenState(prefs)
-        loadLauncherApps(prefs)
+        initShortcuts(prefs)
+        loadPickableApps()
         rebuildCalendarList(prefs)
 
         spinnerLocation.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -174,6 +182,7 @@ class SettingsActivity : AppCompatActivity() {
             requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQUEST_CALENDAR)
         }
         findViewById<Button>(R.id.button_save).setOnClickListener { save() }
+        buttonAppAdd.setOnClickListener { addSelectedShortcut() }
 
         // App update section. POST_NOTIFICATIONS is only ever requested from
         // these taps, never at launch.
@@ -243,15 +252,17 @@ class SettingsActivity : AppCompatActivity() {
         calendarList = findViewById(R.id.calendar_list)
         checkDate = findViewById(R.id.check_date_weather)
         checkSchedule = findViewById(R.id.check_schedule)
-        checkAgents = findViewById(R.id.check_agents)
+        checkAppShortcuts = findViewById(R.id.check_app_shortcuts)
+        spinnerAppPick = findViewById(R.id.spinner_app_pick)
+        buttonAppAdd = findViewById(R.id.button_app_add)
+        textAppShortcutLimit = findViewById(R.id.text_app_shortcut_limit)
+        textAppShortcutEmpty = findViewById(R.id.text_app_shortcut_empty)
+        appShortcutList = findViewById(R.id.app_shortcut_list)
         groupPlacement = findViewById(R.id.group_placement)
         groupAlignment = findViewById(R.id.group_alignment)
         groupTextSize = findViewById(R.id.group_text_size)
         textMarginLabel = findViewById(R.id.text_margin_label)
         seekMargin = findViewById(R.id.seek_margin)
-        groupAgentTap = findViewById(R.id.group_agent_tap)
-        spinnerAgentApp = findViewById(R.id.spinner_agent_app)
-        inputAgentUrl = findViewById(R.id.input_agent_url)
         textSavedResult = findViewById(R.id.text_saved_result)
         settingsScroll = findViewById(R.id.settings_scroll)
         sectionAppUpdate = findViewById(R.id.section_app_update)
@@ -270,7 +281,7 @@ class SettingsActivity : AppCompatActivity() {
         inputBaseUrl.setText(prefs.baseUrl)
         checkDate.isChecked = prefs.showDateWeather
         checkSchedule.isChecked = prefs.showSchedule
-        checkAgents.isChecked = prefs.showAgents
+        checkAppShortcuts.isChecked = prefs.showAppShortcuts
         findViewById<RadioButton>(
             when (prefs.placement) {
                 Placement.CENTER_EMPTY -> R.id.radio_placement_center
@@ -293,14 +304,6 @@ class SettingsActivity : AppCompatActivity() {
         ).isChecked = true
         seekMargin.progress = prefs.marginDp
         textMarginLabel.text = "바깥 여백 ${roundMargin(prefs.marginDp)}dp"
-        findViewById<RadioButton>(
-            when (prefs.agentTapType) {
-                AgentTapType.INTERNAL -> R.id.radio_agent_internal
-                AgentTapType.APP -> R.id.radio_agent_app
-                AgentTapType.URL -> R.id.radio_agent_url
-            }
-        ).isChecked = true
-        inputAgentUrl.setText(prefs.agentTapValue.takeIf { prefs.agentTapType == AgentTapType.URL } ?: "")
 
         val labels = CITY_PRESETS.map { it.label } + "직접 입력"
         spinnerLocation.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
@@ -324,26 +327,88 @@ class SettingsActivity : AppCompatActivity() {
         @Suppress("UNUSED_VARIABLE") val unused = prefs
     }
 
-    private fun loadLauncherApps(prefs: WidgetPrefs) {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved = try {
-            packageManager.queryIntentActivities(intent, 0)
-        } catch (_: Exception) {
-            emptyList()
+    private fun initShortcuts(prefs: WidgetPrefs) {
+        selectedShortcuts = prefs.appShortcutComponents.mapNotNull { flat ->
+            val component = ComponentName.unflattenFromString(flat) ?: return@mapNotNull null
+            AppChoice(flat, AppIcons.labelFor(this, component))
+        }.toMutableList()
+        rebuildShortcutRows()
+    }
+
+    private fun loadPickableApps() {
+        lifecycleScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                AppIcons.resolveLaunchableApps(this@SettingsActivity)
+                    .filterNot { it.component.startsWith("$packageName/") }
+            }
+            pickableApps = apps
+            val labels = apps.map { it.label }.ifEmpty { listOf("선택할 수 있는 앱 없음") }
+            spinnerAppPick.adapter =
+                ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item, labels)
         }
-        val byPackage = LinkedHashMap<String, String>()
-        for (info in resolved) {
-            val pkg = info.activityInfo.packageName
-            if (pkg == packageName) continue
-            val label = info.loadLabel(packageManager).toString().ifBlank { pkg }
-            byPackage.putIfAbsent(pkg, label)
+    }
+
+    private fun addSelectedShortcut() {
+        val choice = pickableApps.getOrNull(spinnerAppPick.selectedItemPosition) ?: return
+        if (selectedShortcuts.size >= AppShortcutLogic.MAX_APP_SHORTCUTS) {
+            textAppShortcutLimit.visibility = View.VISIBLE
+            return
         }
-        launcherApps = byPackage.entries.map { it.value to it.key }.sortedBy { it.first }
-        val labels = launcherApps.map { it.first }.ifEmpty { listOf("선택할 수 있는 앱 없음") }
-        spinnerAgentApp.adapter =
-            ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-        val idx = launcherApps.indexOfFirst { it.second == prefs.agentTapValue }
-        if (idx >= 0) spinnerAgentApp.setSelection(idx)
+        selectedShortcuts = AppShortcutLogic.add(selectedShortcuts, choice).toMutableList()
+        rebuildShortcutRows()
+    }
+
+    private fun rebuildShortcutRows() {
+        appShortcutList.removeAllViews()
+        textAppShortcutEmpty.visibility =
+            if (selectedShortcuts.isEmpty()) View.VISIBLE else View.GONE
+        textAppShortcutLimit.visibility =
+            if (selectedShortcuts.size >= AppShortcutLogic.MAX_APP_SHORTCUTS) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        selectedShortcuts.forEachIndexed { index, choice ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val labelView = TextView(this).apply {
+                text = choice.label
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val upButton = Button(this).apply {
+                text = "↑"
+                isEnabled = index > 0
+                setOnClickListener {
+                    selectedShortcuts =
+                        AppShortcutLogic.move(selectedShortcuts, index, -1).toMutableList()
+                    rebuildShortcutRows()
+                }
+            }
+            val downButton = Button(this).apply {
+                text = "↓"
+                isEnabled = index < selectedShortcuts.lastIndex
+                setOnClickListener {
+                    selectedShortcuts =
+                        AppShortcutLogic.move(selectedShortcuts, index, 1).toMutableList()
+                    rebuildShortcutRows()
+                }
+            }
+            val removeButton = Button(this).apply {
+                text = "✕"
+                setOnClickListener {
+                    selectedShortcuts =
+                        AppShortcutLogic.removeAt(selectedShortcuts, index).toMutableList()
+                    rebuildShortcutRows()
+                }
+            }
+            row.addView(labelView)
+            row.addView(upButton)
+            row.addView(downButton)
+            row.addView(removeButton)
+            appShortcutList.addView(row)
+        }
     }
 
     private fun rebuildCalendarList(prefs: WidgetPrefs) {
@@ -679,23 +744,6 @@ class SettingsActivity : AppCompatActivity() {
             textSavedResult.text = "위도와 경도를 확인해 주세요."
             return
         }
-        val agentTapType = when (groupAgentTap.checkedRadioButtonId) {
-            R.id.radio_agent_app -> AgentTapType.APP
-            R.id.radio_agent_url -> AgentTapType.URL
-            else -> AgentTapType.INTERNAL
-        }
-        val agentTapValue = when (agentTapType) {
-            AgentTapType.INTERNAL -> ""
-            AgentTapType.APP -> launcherApps.getOrNull(spinnerAgentApp.selectedItemPosition)?.second ?: ""
-            AgentTapType.URL -> {
-                val url = inputAgentUrl.text?.toString()?.trim().orEmpty()
-                if (!UrlPolicy.isHttpsUrl(url)) {
-                    textSavedResult.text = "에이전트 웹 주소는 https 주소여야 합니다."
-                    return
-                }
-                url
-            }
-        }
         if (typedTokenForSave.isNotEmpty() && !TokenStore(this).save(typedTokenForSave)) {
             // Keep the previously stored token; tell the user instead of crashing.
             textSavedResult.text = "토큰을 저장하지 못했어요. 다시 시도해 주세요."
@@ -717,7 +765,8 @@ class SettingsActivity : AppCompatActivity() {
             baseUrl = base,
             showDateWeather = checkDate.isChecked,
             showSchedule = checkSchedule.isChecked,
-            showAgents = checkAgents.isChecked,
+            showAppShortcuts = checkAppShortcuts.isChecked,
+            appShortcutComponents = selectedShortcuts.map { it.component },
             placement = when (groupPlacement.checkedRadioButtonId) {
                 R.id.radio_placement_top -> Placement.TOP
                 R.id.radio_placement_bottom -> Placement.BOTTOM
@@ -737,8 +786,6 @@ class SettingsActivity : AppCompatActivity() {
             locationLabel = locationLabel,
             selectedCalendarIds = if (sawCalendar) checkedCalendarIds else previous.selectedCalendarIds,
             calendarsConfigured = previous.calendarsConfigured || sawCalendar,
-            agentTapType = agentTapType,
-            agentTapValue = agentTapValue,
         )
         SettingsStore(this).save(prefs)
         inputToken.text?.clear()

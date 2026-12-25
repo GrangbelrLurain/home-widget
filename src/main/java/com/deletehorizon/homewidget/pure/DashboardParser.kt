@@ -25,7 +25,7 @@ object DashboardParser {
             timezone = root.optStringOrNull("timezone"),
             weather = root.optJSONObject("weather")?.let { parseWeather(it) },
             itinerary = root.optJSONArray("itinerary")?.let { parseItinerary(it) } ?: emptyList(),
-            agents = root.optJSONObject("agents")?.let { parseAgents(it) },
+            // A server "agents" field is ignored on purpose (no longer shown).
         )
     }
 
@@ -71,64 +71,6 @@ object DashboardParser {
         }
         return out
     }
-
-    private fun parseAgents(o: JSONObject): AgentInfo {
-        val bots = mutableListOf<AgentBot>()
-        val botsArr = o.optJSONArray("bots")
-        if (botsArr != null) {
-            for (i in 0 until botsArr.length()) {
-                val b = botsArr.optJSONObject(i) ?: continue
-                val name = b.optStringOrNull("name") ?: continue
-                bots += AgentBot(
-                    name = name,
-                    state = parseBotState(b.optStringOrNull("state")),
-                    activeWorkers = b.optIntOrNull("activeWorkers") ?: 0,
-                )
-            }
-        }
-        val usage = mutableListOf<AgentUsage>()
-        val usageArr = o.optJSONArray("usage")
-        if (usageArr != null) {
-            for (i in 0 until usageArr.length()) {
-                val u = usageArr.optJSONObject(i) ?: continue
-                val provider = u.optStringOrNull("provider") ?: continue
-                val windows = mutableListOf<UsageWindow>()
-                val wArr = u.optJSONArray("windows")
-                if (wArr != null) {
-                    for (j in 0 until wArr.length()) {
-                        val w = wArr.optJSONObject(j) ?: continue
-                        val kindStr = w.optStringOrNull("kind") ?: continue
-                        val kind = try {
-                            WindowKind.valueOf(kindStr.uppercase())
-                        } catch (_: Exception) {
-                            continue
-                        }
-                        windows += UsageWindow(
-                            kind = kind,
-                            usedPercent = w.optIntOrNull("usedPercent") ?: 0,
-                            resetsAt = w.optInstant("resetsAt"),
-                        )
-                    }
-                }
-                usage += AgentUsage(
-                    provider = provider,
-                    status = parseUsageStatus(u.optStringOrNull("status")),
-                    windows = windows,
-                )
-            }
-        }
-        return AgentInfo(reportedAt = o.optInstant("reportedAt"), bots = bots, usage = usage)
-    }
-
-    private fun parseBotState(s: String?): BotState = when (s?.uppercase()) {
-        "WORKING" -> BotState.WORKING
-        "IDLE" -> BotState.IDLE
-        "NEEDS_ATTENTION" -> BotState.NEEDS_ATTENTION
-        else -> BotState.UNKNOWN
-    }
-
-    private fun parseUsageStatus(s: String?): UsageStatus =
-        if (s?.uppercase() == "UNAVAILABLE") UsageStatus.UNAVAILABLE else UsageStatus.OK
 
     private fun parseTime(s: String): LocalTime? {
         val t = s.trim()

@@ -31,41 +31,13 @@ data class ItineraryItem(
     val url: String = "",
 )
 
-enum class BotState { WORKING, IDLE, NEEDS_ATTENTION, UNKNOWN }
-
-data class AgentBot(
-    val name: String,
-    val state: BotState,
-    val activeWorkers: Int,
-)
-
-enum class UsageStatus { OK, UNAVAILABLE }
-enum class WindowKind { SESSION, WEEKLY }
-
-data class UsageWindow(
-    val kind: WindowKind,
-    val usedPercent: Int,
-    val resetsAt: Instant? = null,
-)
-
-data class AgentUsage(
-    val provider: String,
-    val status: UsageStatus,
-    val windows: List<UsageWindow> = emptyList(),
-)
-
-data class AgentInfo(
-    val reportedAt: Instant? = null,
-    val bots: List<AgentBot> = emptyList(),
-    val usage: List<AgentUsage> = emptyList(),
-)
-
 data class Dashboard(
     val generatedAt: Instant? = null,
     val timezone: String? = null,
     val weather: WeatherInfo? = null,
     val itinerary: List<ItineraryItem> = emptyList(),
-    val agents: AgentInfo? = null,
+    // The server's "agents" field, when present, is deliberately not parsed:
+    // the widget no longer shows agent status.
 )
 
 /** Raw device-calendar row as read by the Android adapter. Kept Android-free for JVM tests. */
@@ -106,13 +78,15 @@ data class UnifiedScheduleItem(
 enum class Placement { CENTER_EMPTY, TOP, BOTTOM }
 enum class TextAlignmentSetting { LEFT, RIGHT }
 enum class TextSizeSetting { SMALL, NORMAL, LARGE }
-enum class AgentTapType { INTERNAL, APP, URL }
 
 data class WidgetPrefs(
     val baseUrl: String = DEFAULT_BASE_URL,
     val showDateWeather: Boolean = true,
     val showSchedule: Boolean = true,
-    val showAgents: Boolean = true,
+    /** Show the right-hand app shortcut column (default on). */
+    val showAppShortcuts: Boolean = true,
+    /** Selected shortcut apps as flattened ComponentName strings, in display order (max 6). */
+    val appShortcutComponents: List<String> = emptyList(),
     val placement: Placement = Placement.CENTER_EMPTY,
     val alignment: TextAlignmentSetting = TextAlignmentSetting.LEFT,
     val textSize: TextSizeSetting = TextSizeSetting.NORMAL,
@@ -123,8 +97,6 @@ data class WidgetPrefs(
     val selectedCalendarIds: Set<Long> = emptySet(),
     /** False until the user has confirmed a calendar selection in settings. */
     val calendarsConfigured: Boolean = false,
-    val agentTapType: AgentTapType = AgentTapType.INTERNAL,
-    val agentTapValue: String = "",
 ) {
     companion object {
         const val DEFAULT_BASE_URL = ""

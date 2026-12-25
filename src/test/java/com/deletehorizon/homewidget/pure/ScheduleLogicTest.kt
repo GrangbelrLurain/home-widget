@@ -477,11 +477,10 @@ class ScheduleLogicTest {
     }
 
     @Test
-    fun nextBoundaryIncludesMidnightAndAgentStaleFlip() {
+    fun nextBoundaryIncludesMidnight() {
         val now = Instant.parse("2026-12-23T14:00:00Z") // 12-23 23:00 KST
-        val reportedAt = Instant.parse("2026-12-23T13:50:00Z") // 22:50 KST, flips stale at 23:05 KST
-        val boundary = ScheduleLogic.nextBoundaryInstant(emptyList(), now, reportedAt)
-        assertEquals(Instant.parse("2026-12-23T14:05:00Z"), boundary) // reportedAt + 15min, before midnight
+        val boundary = ScheduleLogic.nextBoundaryInstant(emptyList(), now)
+        assertEquals(Instant.parse("2026-12-23T15:00:00Z"), boundary) // next KST midnight
     }
 
     @Test

@@ -40,46 +40,6 @@ class FormatTest {
     }
 
     @Test
-    fun remainingPercent() {
-        assertEquals(100, Format.remainingPercent(0))
-        assertEquals(72, Format.remainingPercent(28))
-        assertEquals(0, Format.remainingPercent(100))
-        assertEquals(0, Format.remainingPercent(140))
-        assertEquals(100, Format.remainingPercent(-5))
-    }
-
-    @Test
-    fun resetLabelInKst() {
-        val now = Instant.parse("2026-12-23T00:00:00Z")
-        assertEquals("12월 23일 14:00 초기화", Format.resetLabel(Instant.parse("2026-12-23T05:00:00Z"), now))
-        assertEquals("초기화 시간 정보 없음", Format.resetLabel(null, now))
-        assertEquals("초기화 예정 시각 지남", Format.resetLabel(Instant.parse("2026-12-22T00:00:00Z"), now))
-    }
-
-    @Test
-    fun usageLineShowsRemainingAndUnavailable() {
-        val now = Instant.parse("2026-12-23T00:00:00Z")
-        val usage = AgentUsage("claude", UsageStatus.OK, listOf(UsageWindow(WindowKind.SESSION, 28, Instant.parse("2026-12-23T05:00:00Z"))))
-        assertEquals("Claude 세션 72% 남음 · 12월 23일 14:00 초기화", Format.usageLine(usage, usage.windows[0], now))
-        val down = AgentUsage("antigravity", UsageStatus.UNAVAILABLE)
-        assertEquals("Antigravity 확인 불가", Format.usageLine(down, UsageWindow(WindowKind.WEEKLY, 0), now))
-    }
-
-    @Test
-    fun staleAfterFifteenMinutes() {
-        val reported = Instant.parse("2026-12-23T00:00:00Z")
-        assertFalse(Format.isAgentsStale(reported, Instant.parse("2026-12-23T00:15:00Z")))
-        assertTrue(Format.isAgentsStale(reported, Instant.parse("2026-12-23T00:16:00Z")))
-        assertTrue(Format.isAgentsStale(null, reported))
-        // reported 00:00Z = 09:00 KST; stale text uses the absolute report time, not a baked relative age.
-        assertEquals(
-            "에이전트 · 09:00 기준 · 오래됨",
-            Format.agentsHeader(reported, Instant.parse("2026-12-23T00:32:00Z")),
-        )
-        assertEquals("에이전트", Format.agentsHeader(reported, Instant.parse("2026-12-23T00:05:00Z")))
-    }
-
-    @Test
     fun ageLabel() {
         val from = Instant.parse("2026-12-23T00:00:00Z")
         assertEquals("방금 전", Format.ageLabel(from, Instant.parse("2026-12-23T00:00:30Z")))
@@ -107,15 +67,6 @@ class FormatTest {
     }
 
     @Test
-    fun botStateLabels() {
-        assertEquals("작업 중", Format.botStateLabel(BotState.WORKING))
-        assertEquals("대기", Format.botStateLabel(BotState.IDLE))
-        assertEquals("확인 필요", Format.botStateLabel(BotState.NEEDS_ATTENTION))
-        assertEquals("알 수 없음", Format.botStateLabel(BotState.UNKNOWN))
-        assertEquals("코덱스 · 작업 중 · 작업자 2", Format.botLine(AgentBot("코덱스", BotState.WORKING, 2)))
-    }
-
-    @Test
     fun absoluteUpdatedLabel() {
         val now = Instant.parse("2026-12-23T03:00:00Z") // 12:00 KST, 12-23
         assertEquals(
@@ -126,12 +77,6 @@ class FormatTest {
             "12월 22일 09:05 업데이트",
             Format.updatedLabel(Instant.parse("2026-12-22T00:05:00Z"), now),
         )
-    }
-
-    @Test
-    fun botLineHidesZeroWorkers() {
-        assertEquals("사서 · 확인 필요", Format.botLine(AgentBot("사서", BotState.NEEDS_ATTENTION, 0)))
-        assertEquals("집사 · 작업 중 · 작업자 2", Format.botLine(AgentBot("집사", BotState.WORKING, 2)))
     }
 
     @Test
@@ -227,102 +172,6 @@ class FormatTest {
                 detailWeather(maxC = null, minC = null, pm10 = PmGrade.BAD, pm25 = null),
             ),
         )
-    }
-
-    @Test
-    fun agentsSummaryTwoLinesFresh() {
-        val now = Instant.parse("2026-12-23T01:00:00Z") // 10:00 KST
-        val agents = AgentInfo(
-            reportedAt = Instant.parse("2026-12-23T00:55:00Z"), // 09:55 KST
-            bots = listOf(
-                AgentBot("집사", BotState.WORKING, 2),
-                AgentBot("사서", BotState.IDLE, 0),
-            ),
-            usage = listOf(
-                AgentUsage("claude", UsageStatus.OK, listOf(UsageWindow(WindowKind.SESSION, 28, null))),
-                AgentUsage("antigravity", UsageStatus.OK, listOf(UsageWindow(WindowKind.SESSION, 10, null))),
-            ),
-        )
-        val lines = Format.agentsSummary(agents, now)
-        assertEquals("집사 작업 중 · 사서 대기", lines.botsLine)
-        assertEquals("Claude 28% 사용 · 09:55 갱신", lines.usageLine)
-        assertFalse(lines.botsProblem)
-        assertFalse(lines.usageProblem)
-    }
-
-    @Test
-    fun agentsSummarySkipsUnavailableProvidersAndFlagsProblems() {
-        val now = Instant.parse("2026-12-23T01:00:00Z")
-        val agents = AgentInfo(
-            reportedAt = Instant.parse("2026-12-23T00:28:00Z"), // 09:28 KST, stale
-            bots = listOf(AgentBot("집사", BotState.NEEDS_ATTENTION, 0)),
-            usage = listOf(
-                AgentUsage("claude", UsageStatus.UNAVAILABLE, emptyList()),
-                AgentUsage("antigravity", UsageStatus.OK, listOf(UsageWindow(WindowKind.SESSION, 95, null))),
-            ),
-        )
-        val lines = Format.agentsSummary(agents, now)
-        assertEquals("집사 확인 필요", lines.botsLine)
-        assertTrue(lines.botsProblem) // needs attention
-        assertEquals("Antigravity 95% 사용 · 09:28 기준 · 오래됨", lines.usageLine)
-        assertTrue(lines.usageProblem) // stale and used >= 90%
-    }
-
-    @Test
-    fun agentsSummaryShowsWeeklyWindowAtNinetyPercent() {
-        val now = Instant.parse("2026-12-23T01:00:00Z")
-        val agents = AgentInfo(
-            reportedAt = Instant.parse("2026-12-23T00:55:00Z"),
-            bots = listOf(AgentBot("집사", BotState.WORKING, 1)),
-            usage = listOf(
-                AgentUsage(
-                    "claude", UsageStatus.OK,
-                    listOf(
-                        UsageWindow(WindowKind.SESSION, 50, null),
-                        UsageWindow(WindowKind.WEEKLY, 95, null),
-                    ),
-                ),
-            ),
-        )
-        val lines = Format.agentsSummary(agents, now)
-        assertEquals("Claude 주간 95% 사용 · 09:55 갱신", lines.usageLine)
-        assertTrue(lines.usageProblem)
-    }
-
-    @Test
-    fun agentsSummaryAlertSearchesEveryProviderWindow() {
-        val now = Instant.parse("2026-12-23T01:00:00Z")
-        val agents = AgentInfo(
-            reportedAt = Instant.parse("2026-12-23T00:55:00Z"),
-            bots = emptyList(),
-            usage = listOf(
-                AgentUsage("claude", UsageStatus.OK, listOf(UsageWindow(WindowKind.SESSION, 10, null))),
-                AgentUsage(
-                    "antigravity", UsageStatus.OK,
-                    listOf(
-                        UsageWindow(WindowKind.SESSION, 30, null),
-                        UsageWindow(WindowKind.WEEKLY, 92, null),
-                    ),
-                ),
-            ),
-        )
-        val lines = Format.agentsSummary(agents, now)
-        assertEquals("Antigravity 주간 92% 사용 · 09:55 갱신", lines.usageLine)
-        assertTrue(lines.usageProblem)
-    }
-
-    @Test
-    fun agentsSummaryAllProvidersUnavailable() {
-        val now = Instant.parse("2026-12-23T01:00:00Z")
-        val agents = AgentInfo(
-            reportedAt = Instant.parse("2026-12-23T00:55:00Z"),
-            bots = emptyList(),
-            usage = listOf(AgentUsage("claude", UsageStatus.UNAVAILABLE, emptyList())),
-        )
-        val lines = Format.agentsSummary(agents, now)
-        assertEquals(null, lines.botsLine)
-        assertEquals("사용량 확인 불가 · 09:55 갱신", lines.usageLine)
-        assertTrue(lines.usageProblem)
     }
 
     @Test

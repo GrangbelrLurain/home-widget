@@ -251,13 +251,16 @@ class WidgetRemoteViewsTest {
         assertTrue(texts.any { it.contains("박물관 관람") })
         assertTrue(texts.any { it.contains("자유 일정") })
         assertTrue(texts.none { Regex("외 \\d+개").matches(it.trim()) })
-        // Agents: two healthy lines, used share and the real report time.
-        assertTrue(texts.any { it.contains("집사 작업 중") && it.contains("사서 대기") })
-        assertTrue(texts.any { it.contains("Claude 16% 사용") && it.contains("09:55 갱신") })
+        // No agents area any more; the refresh button sits in the weather row.
+        assertTrue(texts.none { it.contains("집사") || it.contains("Claude") || it.contains("갱신") })
+        assertEquals(
+            View.VISIBLE,
+            applySpec(LayoutModel.specForSize(300.0, 650.0), 360, 700)
+                .findViewById<View>(R.id.button_refresh).visibility,
+        )
         assertTrue(texts.none { it.contains("오래됨") })
         assertTrue(texts.none { it.contains("⚠") })
         assertTrue(texts.none { it.contains("분 전") })
-        assertTrue(texts.none { it.contains("작업자 0") })
         // The subscribed iCal copy must have been deduped away.
         assertTrue(texts.none { it.contains("구독") })
     }
@@ -286,18 +289,18 @@ class WidgetRemoteViewsTest {
             )
             assertNothingClippedOrOverlapping(view, "fill=${w}x${h}")
         }
-        // Taller widgets show more of the 21 events; the bottom agents line is
-        // never clipped or overlapped by the schedule.
+        // Taller widgets show more of the 21 events; the refresh button at the
+        // end of the weather row stays visible and unclipped.
         fun shownAt(h: Int): Pair<Int, Int?> {
             val view = applySpec(
                 LayoutModel.specForSize(360.0, h.toDouble()),
                 360, h,
                 modelOverride = WidgetFixtures.filledModel(marginDp = 20),
             )
-            val usage = view.findViewById<TextView>(R.id.text_usage_1)
-            assertEquals("h=$h usage visible", View.VISIBLE, usage.visibility)
-            val usageRect = absRect(view, usage)
-            assertTrue("h=$h usage clipped $usageRect", usageRect.bottom <= view.height)
+            val refresh = view.findViewById<View>(R.id.button_refresh)
+            assertEquals("h=$h refresh visible", View.VISIBLE, refresh.visibility)
+            val refreshRect = absRect(view, refresh)
+            assertTrue("h=$h refresh clipped $refreshRect", refreshRect.bottom <= view.height)
             return visibleScheduleTitles(view).size to overflowCount(view)
         }
         val (at300, overflow300) = shownAt(300)
@@ -314,24 +317,33 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun scheduleFillRespectsAgentsOffAndLargeText() {
-        // Agents off frees its lines for more schedule rows at the same height.
-        val base = WidgetFixtures.filledModel(marginDp = 20)
-        val withAgents = applySpec(
+    fun scheduleFillRespectsAppColumnToggleAndLargeText() {
+        seedFakeAppIcons()
+        val base = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
+        val withColumn = applySpec(
             LayoutModel.specForSize(360.0, 500.0), 360, 500, modelOverride = base,
         )
-        val withoutAgents = applySpec(
+        val withoutColumn = applySpec(
             LayoutModel.specForSize(360.0, 500.0), 360, 500,
             modelOverride = base.copy(
-                prefs = base.prefs.copy(showAgents = false),
+                prefs = base.prefs.copy(showAppShortcuts = false),
             ),
         )
-        assertNothingClippedOrOverlapping(withAgents, "fill-agents-on 360x500")
-        assertNothingClippedOrOverlapping(withoutAgents, "fill-agents-off 360x500")
-        assertTrue(
-            "agents off shows more: on=${visibleScheduleTitles(withAgents).size} " +
-                "off=${visibleScheduleTitles(withoutAgents).size}",
-            visibleScheduleTitles(withoutAgents).size > visibleScheduleTitles(withAgents).size,
+        assertNothingClippedOrOverlapping(withColumn, "fill-apps-on 360x500")
+        assertNothingClippedOrOverlapping(withoutColumn, "fill-apps-off 360x500")
+        assertEquals(
+            View.VISIBLE,
+            withColumn.findViewById<View>(R.id.section_app_shortcuts).visibility,
+        )
+        assertEquals(
+            View.GONE,
+            withoutColumn.findViewById<View>(R.id.section_app_shortcuts).visibility,
+        )
+        // The column sits beside the schedule: toggling it does not change the
+        // number of schedule rows that fit the same height.
+        assertEquals(
+            visibleScheduleTitles(withColumn).size,
+            visibleScheduleTitles(withoutColumn).size,
         )
         // Large widget text setting + system font scale 1.3 must still fit.
         val large = base.copy(prefs = base.prefs.copy(textSize = TextSizeSetting.LARGE))
@@ -340,6 +352,102 @@ class WidgetRemoteViewsTest {
             fontScale = 1.3f, modelOverride = large,
         )
         assertNothingClippedOrOverlapping(view, "fill-large-font 360x700")
+    }
+
+    private fun seedFakeAppIcons() {
+        val iconPx = (40 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        WidgetFixtures.seedFakeIcons(iconPx)
+    }
+
+    @Test
+    fun appColumnIconCountsAndButtonSurvival() {
+        seedFakeAppIcons()
+        val model = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
+        fun iconVis(view: View, i: Int): Int =
+            view.findViewById<View>(idByName("app_shortcut_$i")).visibility
+        // 840dp: all six icons plus the button.
+        val tall = applySpec(
+            LayoutModel.specForSize(360.0, 840.0), 360, 840, modelOverride = model,
+        )
+        for (i in 1..6) assertEquals("840 slot$i", View.VISIBLE, iconVis(tall, i))
+        assertEquals(View.VISIBLE, tall.findViewById<View>(R.id.button_all_apps).visibility)
+        assertEquals(
+            "Activity1",
+            tall.findViewById<android.widget.ImageView>(R.id.app_shortcut_1).contentDescription,
+        )
+        // 300dp: height shrinks the icon count, the button remains last.
+        val short = applySpec(
+            LayoutModel.specForSize(360.0, 300.0), 360, 300, modelOverride = model,
+        )
+        assertEquals(View.VISIBLE, iconVis(short, 1))
+        assertEquals(View.GONE, iconVis(short, 6))
+        assertEquals(View.VISIBLE, short.findViewById<View>(R.id.button_all_apps).visibility)
+        assertNothingClippedOrOverlapping(short, "apps-short 360x300")
+        // Nothing selected: button only.
+        val none = applySpec(
+            LayoutModel.specForSize(360.0, 840.0), 360, 840,
+            modelOverride = model.copy(prefs = model.prefs.copy(appShortcutComponents = emptyList())),
+        )
+        assertEquals(View.GONE, iconVis(none, 1))
+        assertEquals(View.VISIBLE, none.findViewById<View>(R.id.button_all_apps).visibility)
+        // Unfolded: column at the right edge of the schedule column.
+        val unfolded = applySpec(
+            LayoutModel.specForSize(750.0, 700.0), 750, 700,
+            modelOverride = WidgetFixtures.withFakeShortcuts(
+                WidgetFixtures.filledModel(marginDp = 20),
+            ),
+        )
+        val buttonRect = absRect(unfolded, unfolded.findViewById<View>(R.id.button_all_apps))
+        assertTrue(
+            "unfolded button rect=$buttonRect width=${unfolded.width}",
+            buttonRect.left >= unfolded.width * 0.5 && buttonRect.right <= unfolded.width,
+        )
+        assertNothingClippedOrOverlapping(unfolded, "apps-unfolded 750x700")
+    }
+
+
+    @Test
+    fun scheduleTimeAndTitleWrappersAreBottomAligned() {
+        // Titles containing "→" can render taller through font fallback; the
+        // time and title wrappers are bottom-aligned so their baselines track
+        // together instead of the time floating above the title.
+        val base = WidgetFixtures.model()
+        val arrowTitle = "출발 → 도착"
+        val model = base.copy(
+            dashboard = base.dashboard?.copy(itinerary = emptyList()),
+            deviceEvents = listOf(
+                DeviceEventRaw(
+                    400, arrowTitle,
+                    WidgetFixtures.TODAY.atTime(15, 0).atZone(KST).toInstant(),
+                    WidgetFixtures.TODAY.atTime(16, 0).atZone(KST).toInstant(),
+                    false, 7, null, 1, 1, null,
+                ),
+            ),
+        )
+        val view = applySpec(
+            LayoutModel.specForSize(360.0, 500.0), 360, 500, modelOverride = model,
+        )
+        assertNothingClippedOrOverlapping(view, "baseline 360x500")
+        val texts = allViews(view).filterIsInstance<TextView>()
+            .filter { it.visibility == View.VISIBLE && !isShadowDuplicate(it) }
+            .map { it.text.toString() }
+        assertTrue(texts.any { it.contains(arrowTitle) })
+        // Slot 2 is the first item (slot 1 is the 오늘 header).
+        val timeWrap = view.findViewById<View>(R.id.row_schedule_time_2)
+        val titleWrap = view.findViewById<View>(R.id.text_schedule_2).parent as View
+        fun gravityOf(v: View): Int = when (val lp = v.layoutParams) {
+            is android.widget.FrameLayout.LayoutParams -> lp.gravity
+            is android.widget.LinearLayout.LayoutParams -> lp.gravity
+            else -> -1
+        }
+        assertEquals(
+            android.view.Gravity.BOTTOM,
+            gravityOf(timeWrap) and android.view.Gravity.VERTICAL_GRAVITY_MASK,
+        )
+        assertEquals(
+            android.view.Gravity.BOTTOM,
+            gravityOf(titleWrap) and android.view.Gravity.VERTICAL_GRAVITY_MASK,
+        )
     }
 
     private fun measureAt(view: View, wDp: Int, hDp: Int) {
@@ -429,6 +537,45 @@ class WidgetRemoteViewsTest {
         if (freshBanner.visibility == View.VISIBLE) {
             assertEquals("$label banner text", freshBanner.text.toString(), reaBanner.text.toString())
         }
+        // App shortcut column: section, every icon slot and the all-apps button.
+        assertEquals(
+            "$label app section visibility",
+            fresh.findViewById<View>(R.id.section_app_shortcuts).visibility,
+            reapplied.findViewById<View>(R.id.section_app_shortcuts).visibility,
+        )
+        for (i in 1..6) {
+            val freshIcon = fresh.findViewById<android.widget.ImageView>(idByName("app_shortcut_$i"))
+                ?: continue
+            val reaIcon = reapplied.findViewById<android.widget.ImageView>(idByName("app_shortcut_$i"))
+                ?: continue
+            assertEquals("$label app$i visibility", freshIcon.visibility, reaIcon.visibility)
+            assertEquals(
+                "$label app$i click",
+                freshIcon.hasOnClickListeners(), reaIcon.hasOnClickListeners(),
+            )
+            if (freshIcon.visibility == View.VISIBLE) {
+                assertEquals(
+                    "$label app$i description",
+                    freshIcon.contentDescription, reaIcon.contentDescription,
+                )
+                val freshBitmap = (freshIcon.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                val reaBitmap = (reaIcon.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                assertEquals("$label app$i bitmap", freshBitmap, reaBitmap)
+            }
+        }
+        val freshAll = fresh.findViewById<View>(R.id.button_all_apps)
+        val reaAll = reapplied.findViewById<View>(R.id.button_all_apps)
+        assertEquals("$label all-apps visibility", freshAll.visibility, reaAll.visibility)
+        assertEquals(
+            "$label all-apps click",
+            freshAll.hasOnClickListeners(), reaAll.hasOnClickListeners(),
+        )
+        // Refresh button follows the weather row.
+        assertEquals(
+            "$label refresh visibility",
+            fresh.findViewById<View>(R.id.button_refresh).visibility,
+            reapplied.findViewById<View>(R.id.button_refresh).visibility,
+        )
     }
 
     @Test
@@ -455,6 +602,17 @@ class WidgetRemoteViewsTest {
             dashboard = base.dashboard?.copy(weather = noDetailWeather),
         )
         val modelUnauthorized = base.copy(status = FetchStatus.UNAUTHORIZED)
+        seedFakeAppIcons()
+        val withApps = WidgetFixtures.withFakeShortcuts(base)
+        val appsOff = withApps.copy(prefs = withApps.prefs.copy(showAppShortcuts = false))
+        val appsTwoReversed = withApps.copy(
+            prefs = withApps.prefs.copy(
+                appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS.take(2).reversed(),
+            ),
+        )
+        val appsNone = withApps.copy(
+            prefs = withApps.prefs.copy(appShortcutComponents = emptyList()),
+        )
 
         val view = applySpec(spec, 360, 500, modelOverride = model21)
         val steps = listOf(
@@ -466,6 +624,11 @@ class WidgetRemoteViewsTest {
             "no-detail->21 (detail returns)" to model21,
             "21->unauthorized (banner appears)" to modelUnauthorized,
             "unauthorized->21 (banner disappears)" to model21,
+            "no-apps->6-apps (column appears)" to withApps,
+            "6-apps->off (column hidden)" to appsOff,
+            "off->2-apps-reversed (column returns, order changed)" to appsTwoReversed,
+            "2-apps->0-apps (button only)" to appsNone,
+            "0-apps->6-apps (icons return)" to withApps,
         )
         for ((label, model) in steps) {
             val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
@@ -563,7 +726,55 @@ class WidgetRemoteViewsTest {
         assertTrue("open-meteo attribution intent missing: $datas", datas.any { it == "https://open-meteo.com/" })
         assertTrue("device event intent missing: $datas", datas.any { it.startsWith("content://com.android.calendar/events/101") })
         val components = intents.mapNotNull { it.component?.className }
-        assertTrue("agent detail intent missing: $components", components.any { it.endsWith("AgentDetailActivity") })
+        assertTrue("all-apps intent missing: $components", components.any { it.endsWith("AllAppsActivity") })
+    }
+
+    @Test
+    fun appShortcutPendingIntentsAreDistinctExplicitAndImmutable() {
+        seedFakeAppIcons()
+        val model = WidgetFixtures.withFakeShortcuts(WidgetFixtures.model())
+        // TALL (820dp) so all six icon slots are filled.
+        val rv = WidgetRenderer.buildRemoteViews(context, LayoutKind.TALL, model, widgetId = 7)
+        val intents = extractPendingIntents(rv).mapNotNull { p ->
+            runCatching {
+                val shadow = shadowOf(p)
+                val method = shadow.javaClass.methods.firstOrNull { m ->
+                    m.name == "getSavedIntent" && m.parameterCount == 0
+                } ?: shadow.javaClass.methods.firstOrNull { m ->
+                    m.name == "getSavedIntent"
+                }
+                when {
+                    method == null -> null
+                    method.parameterCount == 0 -> method.invoke(shadow) as? Intent
+                    else -> method.invoke(null, p) as? Intent
+                }
+            }.getOrNull()
+        }
+        val appIntents = intents.filter {
+            it.component?.packageName?.startsWith("com.example.fakeapp") == true
+        }
+        // Six shortcuts, each with its own explicit component intent: they must
+        // not overwrite each other (distinct PendingIntents per app).
+        assertEquals(6, appIntents.size)
+        assertEquals(
+            WidgetFixtures.FAKE_SHORTCUTS.toSet(),
+            appIntents.map { it.component?.flattenToString() }.toSet(),
+        )
+        assertEquals(6, appIntents.map { it.component }.distinct().size)
+        assertTrue(appIntents.all {
+            it.action == Intent.ACTION_MAIN &&
+                it.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0
+        })
+        // The icon cache shares one Bitmap instance per app.
+        val iconPx = (40 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[0])
+        assertTrue(
+            com.deletehorizon.homewidget.data.AppIcons.bitmap(context, component, iconPx) ===
+                com.deletehorizon.homewidget.data.AppIcons.bitmap(context, component, iconPx),
+        )
+        val oneIconBytes = com.deletehorizon.homewidget.data.AppIcons
+            .bitmap(context, component, iconPx)!!.byteCount
+        println("fake icon bitmap bytes each=$oneIconBytes x6=${oneIconBytes * 6} at ${iconPx}px")
     }
 
     @Test
@@ -646,13 +857,11 @@ class WidgetRemoteViewsTest {
     fun unfoldedCenterUsesTwoEdgeColumns() {
         val view = applySpec(LayoutModel.specForSize(600.0, 700.0), 750, 700)
         val clock = view.findViewById<TextView>(R.id.text_clock)
-        val botsLine = view.findViewById<TextView>(R.id.text_agent_1)
         val scheduleTitle = view.findViewById<TextView>(R.id.text_schedule_2)
         val clockRect = absRect(view, clock)
-        val botsRect = absRect(view, botsLine)
         val scheduleRect = absRect(view, scheduleTitle)
-        // Left column (date/weather/agents) is about 38% wide; agents sit at its bottom.
-        // Right column (schedule) starts after the empty centre (~62%).
+        // Left column (date/weather) is about 38% wide.
+        // Right column (schedule + app column) starts after the empty centre (~62%).
         assertTrue("clock right=${clockRect.right} width=${view.width}", clockRect.right <= view.width * 0.46)
         // Date is the largest text on the unfolded layout too.
         val density = context.resources.displayMetrics.density
@@ -661,8 +870,13 @@ class WidgetRemoteViewsTest {
             clock.textSize >= 20f * density,
         )
         assertTrue(clock.textSize > scheduleTitle.textSize)
-        assertTrue("bots left=${botsRect.left} width=${view.width}", botsRect.left <= view.width * 0.46)
-        assertTrue("bots top=${botsRect.top} height=${view.height}", botsRect.top >= view.height * 0.5)
+        // The app column (button only when nothing is selected) sits at the
+        // far right edge of the schedule column.
+        val allAppsRect = absRect(view, view.findViewById<View>(R.id.button_all_apps))
+        assertTrue(
+            "all-apps left=${allAppsRect.left} width=${view.width}",
+            allAppsRect.left >= view.width * 0.54 && allAppsRect.right <= view.width,
+        )
         assertTrue("schedule left=${scheduleRect.left} width=${view.width}", scheduleRect.left >= view.width * 0.54)
         // Outer-edge alignment (TextView resolves START/END to LEFT/RIGHT).
         val clockGrav = clock.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK
@@ -706,7 +920,6 @@ class WidgetRemoteViewsTest {
         assertEquals(View.VISIBLE, banner.visibility)
         assertEquals("설정에서 서버와 토큰을 입력해 주세요", banner.text.toString())
         assertEquals(View.GONE, view.findViewById<View>(R.id.row_weather).visibility)
-        assertEquals(View.GONE, view.findViewById<View>(R.id.section_agents).visibility)
         val texts = allViews(view).filterIsInstance<TextView>()
             .filter { it.visibility == View.VISIBLE && !isShadowDuplicate(it) }.map { it.text.toString() }
         assertEquals(1, texts.count { it == "설정에서 서버와 토큰을 입력해 주세요" })
@@ -774,7 +987,6 @@ class WidgetRemoteViewsTest {
         assertEquals(View.VISIBLE, banner.visibility)
         assertEquals("토큰 확인 필요", banner.text.toString())
         assertEquals(View.GONE, view.findViewById<View>(R.id.row_weather).visibility)
-        assertEquals(View.GONE, view.findViewById<View>(R.id.section_agents).visibility)
         val texts = allViews(view).filterIsInstance<TextView>()
             .filter { it.visibility == View.VISIBLE && !isShadowDuplicate(it) }
             .map { it.text.toString() }

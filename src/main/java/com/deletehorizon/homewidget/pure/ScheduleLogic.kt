@@ -289,19 +289,17 @@ object ScheduleLogic {
 
     /**
      * Earliest future boundary after [now] for the inexact re-render alarm:
-     * event starts/ends, the next KST midnight (오늘/내일 labels roll over even
-     * when the periodic job cannot run offline), and the agents stale flip at
-     * reportedAt + 15 minutes. All-day boundaries use KST midnights of the
-     * covered dates, never the UTC-midnight storage instant (09:00 KST).
+     * event starts/ends and the next KST midnight (오늘/내일 labels roll over
+     * even when the periodic job cannot run offline). All-day boundaries use
+     * KST midnights of the covered dates, never the UTC-midnight storage
+     * instant (09:00 KST).
      */
     fun nextBoundaryInstant(
         items: List<UnifiedScheduleItem>,
         now: Instant,
-        agentsReportedAt: Instant? = null,
     ): Instant? {
         val candidates = mutableListOf<Instant>()
         candidates += todayInKst(now).plusDays(1).atStartOfDay(KST).toInstant()
-        agentsReportedAt?.plusSeconds(15 * 60)?.takeIf { it.isAfter(now) }?.let { candidates += it }
         for (item in items) {
             if (item.allDay) {
                 val startDayBoundary = item.date.atStartOfDay(KST).toInstant()

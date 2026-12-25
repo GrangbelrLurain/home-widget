@@ -44,7 +44,6 @@ object WidgetUpdater {
         val boundary = ScheduleLogic.nextBoundaryInstant(
             annotated.map { it.item },
             model.now,
-            agentsReportedAt = model.dashboard?.agents?.reportedAt,
         )
         if (boundary == null) {
             alarmManager.cancel(pending)

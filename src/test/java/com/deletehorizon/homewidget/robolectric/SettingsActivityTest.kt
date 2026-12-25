@@ -100,6 +100,24 @@ class SettingsActivityTest {
     }
 
     @Test
+    fun shortcutToggleSavesAndKeepsSelectedComponents() {
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(
+                appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            ),
+        )
+        val activity = launch()
+        val check = activity.findViewById<android.widget.CheckBox>(R.id.check_app_shortcuts)
+        assertEquals(true, check.isChecked)
+        check.isChecked = false
+        activity.findViewById<EditText>(R.id.input_base_url).setText("")
+        activity.findViewById<android.widget.Button>(R.id.button_save).performClick()
+        val saved = SettingsStore(context).load()
+        assertEquals(false, saved.showAppShortcuts)
+        assertEquals(WidgetFixtures.FAKE_SHORTCUTS.take(2), saved.appShortcutComponents)
+    }
+
+    @Test
     fun unreadableStoredTokenShowsGuidanceAndEmptyFieldSaveKeepsCiphertext() {
         // A ciphertext is stored but cannot be decrypted (unreadable now).
         val tokenPrefs = context.getSharedPreferences("secure_token", Context.MODE_PRIVATE)

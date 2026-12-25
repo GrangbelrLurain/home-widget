@@ -118,7 +118,9 @@ class AppUpdateTest {
         assertEquals("https://example.com", loaded.baseUrl)
         assertFalse(loaded.showDateWeather)
         assertTrue(loaded.showSchedule)
-        assertFalse(loaded.showAgents)
+        // Removed agent settings are ignored; new shortcut settings default.
+        assertTrue(loaded.showAppShortcuts)
+        assertEquals(emptyList<String>(), loaded.appShortcutComponents)
         assertEquals(
             com.deletehorizon.homewidget.pure.Placement.TOP,
             loaded.placement,
@@ -137,11 +139,6 @@ class AppUpdateTest {
         assertEquals("부산", loaded.locationLabel)
         assertEquals(setOf(7L, 9L), loaded.selectedCalendarIds)
         assertTrue(loaded.calendarsConfigured)
-        assertEquals(
-            com.deletehorizon.homewidget.pure.AgentTapType.URL,
-            loaded.agentTapType,
-        )
-        assertEquals("https://example.com/agents", loaded.agentTapValue)
         // The token lives in its own encrypted store and is untouched.
         assertEquals(
             com.deletehorizon.homewidget.data.TokenLoadResult.Loaded("hwr_legacy_token"),
@@ -191,9 +188,9 @@ class AppUpdateTest {
     @Test
     fun myPackageReplacedSchedulesDailyCheckAndClearsStaleState() {
         val store = UpdateStateStore(context)
-        // Known release equals the installed version (1.3.0): stale.
-        store.saveAvailable(candidate("1.3.0"), 123L)
-        assertEquals("1.3.0", store.availableVersion)
+        // Known release equals the installed version (1.4.0): stale.
+        store.saveAvailable(candidate("1.4.0"), 123L)
+        assertEquals("1.4.0", store.availableVersion)
 
         BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
 
@@ -206,7 +203,7 @@ class AppUpdateTest {
     @Test
     fun myPackageReplacedClearsInstallTracesLeftoverAndNotification() {
         val store = UpdateStateStore(context)
-        store.saveAvailable(candidate("1.3.0"), 123L)
+        store.saveAvailable(candidate("1.4.0"), 123L)
         store.installMessage = "설치 확인을 기다리는 중입니다."
         store.pendingSessionId = 77
         store.pendingConfirmAvailable = true
@@ -291,7 +288,7 @@ class AppUpdateTest {
         UpdateStateStore(context).saveAvailable(candidate("9.9.9"), 100L)
         val activity = launch()
         assertEquals(
-            "현재 버전: 1.3.0",
+            "현재 버전: 1.4.0",
             activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
         )
         assertEquals(
@@ -307,7 +304,7 @@ class AppUpdateTest {
 
     @Test
     fun settingsHidesUpdateButtonAndClearsStaleKnownVersion() {
-        UpdateStateStore(context).saveAvailable(candidate("1.3.0"), 100L)
+        UpdateStateStore(context).saveAvailable(candidate("1.4.0"), 100L)
         val activity = launch()
         assertEquals(
             View.GONE,
@@ -449,7 +446,7 @@ class AppUpdateTest {
         assertTrue(switchAfter === switch)
         assertFalse(switchAfter.isChecked)
         assertEquals(
-            "현재 버전: 1.3.0",
+            "현재 버전: 1.4.0",
             activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
         )
         assertTrue(
