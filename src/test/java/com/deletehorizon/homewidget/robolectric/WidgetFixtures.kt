@@ -28,6 +28,43 @@ object WidgetFixtures {
     private fun kstInstant(date: LocalDate, time: LocalTime): Instant =
         date.atTime(time).atZone(KST).toInstant()
 
+    /**
+     * Twenty-one fake events across four days (one finished and one ongoing
+     * today, the rest upcoming) for schedule-fill tests and screenshots.
+     * Titles are generic numbered labels; no real names or addresses.
+     */
+    fun manyEvents(): List<DeviceEventRaw> {
+        fun at(dayOffset: Long, hour: Int): Instant =
+            TODAY.plusDays(dayOffset).atTime(hour, 0).atZone(KST).toInstant()
+        val events = mutableListOf<DeviceEventRaw>()
+        var id = 200L
+        fun add(title: String, dayOffset: Long, hour: Int) {
+            val start = at(dayOffset, hour)
+            events += DeviceEventRaw(id++, title, start, start.plusSeconds(3600), false, 7, null, 1, 1, null)
+        }
+        add("아침 마감 확인", 0, 7) // finished by NOW (10:00)
+        add("진행 회의", 0, 9) // ongoing 09:00-10:00... ends 10:00 exactly? see below
+        // The ongoing event must still be running at NOW: extend its end.
+        events[events.lastIndex] = events.last().copy(end = at(0, 12))
+        add("채움 일정 03", 0, 13)
+        add("채움 일정 04", 0, 15)
+        add("채움 일정 05", 0, 17)
+        add("채움 일정 06", 0, 19)
+        for (i in 0..5) add("채움 일정 %02d".format(7 + i), 1, 9 + i * 2)
+        for (i in 0..4) add("채움 일정 %02d".format(13 + i), 2, 9 + i * 2)
+        for (i in 0..3) add("채움 일정 %02d".format(18 + i), 4, 9 + i * 2)
+        return events
+    }
+
+    /** [model] with the 21-event list and no itinerary, for fill assertions. */
+    fun filledModel(marginDp: Int = 0): RenderModel {
+        val base = model(marginDp = marginDp)
+        return base.copy(
+            dashboard = base.dashboard?.copy(itinerary = emptyList()),
+            deviceEvents = manyEvents(),
+        )
+    }
+
     fun model(
         placement: Placement = Placement.CENTER_EMPTY,
         marginDp: Int = 0,

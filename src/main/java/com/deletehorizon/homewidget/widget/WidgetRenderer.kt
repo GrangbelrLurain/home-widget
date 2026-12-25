@@ -1,5 +1,6 @@
 package com.deletehorizon.homewidget.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.util.SizeF
 import android.util.TypedValue
@@ -22,6 +23,8 @@ import com.deletehorizon.homewidget.pure.LayoutSpec
 import com.deletehorizon.homewidget.pure.Placement
 import com.deletehorizon.homewidget.pure.ScheduleLogic
 import com.deletehorizon.homewidget.pure.ScheduleSource
+import com.deletehorizon.homewidget.pure.LayoutModel.ScheduleSpaceInput
+import com.deletehorizon.homewidget.pure.SizeEntry
 import com.deletehorizon.homewidget.pure.StateText
 import com.deletehorizon.homewidget.pure.TextAlignmentSetting
 import com.deletehorizon.homewidget.pure.UrlPolicy
@@ -87,18 +90,33 @@ object WidgetRenderer {
     }
 
     /**
-     * Responsive views. Keys are MINIMUM sizes: the launcher picks the largest
-     * entry that fits inside the real widget, so entries are low thresholds
-     * with row counts derived from each key's height.
+     * Responsive views for the widget's actual sizes. The launcher-reported
+     * sizes (AppWidgetManager.OPTION_APPWIDGET_SIZES, API 31) are used when
+     * present so each entry is built for a real widget size and the schedule
+     * fills that exact height; otherwise the fallback minimum-size
+     * [LayoutModel.entries] are used (keys are minimum sizes there, and the
+     * launcher picks the largest entry that fits). Duplicate sizes are
+     * reused, and the map is capped at the RemoteViews limit.
      */
     fun responsiveRemoteViews(context: Context, model: RenderModel, widgetId: Int): RemoteViews {
         val map = HashMap<SizeF, RemoteViews>()
-        for (entry in LayoutModel.entries) {
+        for (entry in LayoutModel.sizesForResponsive(widgetSizes(context, widgetId))) {
             val spec = LayoutModel.specForSize(entry.widthDp, entry.heightDp)
             map[SizeF(entry.widthDp.toFloat(), entry.heightDp.toFloat())] =
                 buildRemoteViews(context, spec, model, widgetId)
         }
         return RemoteViews(map)
+    }
+
+    /** Launcher-reported widget sizes for [widgetId], or null when unavailable/empty. */
+    @Suppress("DEPRECATION")
+    private fun widgetSizes(context: Context, widgetId: Int): List<SizeEntry>? {
+        val manager = context.getSystemService(AppWidgetManager::class.java) ?: return null
+        val options = runCatching { manager.getAppWidgetOptions(widgetId) }.getOrNull() ?: return null
+        val sizes = runCatching {
+            options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+        }.getOrNull() ?: return null
+        return sizes.map { SizeEntry(it.width.toDouble(), it.height.toDouble()) }
     }
 
     fun buildRemoteViews(
@@ -152,15 +170,7 @@ object WidgetRenderer {
         }
         val density = context.resources.displayMetrics.density
         // The outer margin is about 20dp where the entry height allows it.
-        val marginCap = when {
-            spec.heightDp <= 0.0 -> prefs.marginDp
-            spec.heightDp <= 150.0 -> 4
-            spec.heightDp <= 200.0 -> 8
-            spec.heightDp <= 300.0 -> 12
-            spec.heightDp <= 450.0 -> 16
-            else -> prefs.marginDp
-        }
-        val marginPx = (minOf(prefs.marginDp, marginCap) * density).toInt()
+        val marginPx = (LayoutModel.effectiveMarginDp(spec.heightDp, prefs.marginDp) * density).toInt()
         rv.setViewPadding(R.id.widget_root, marginPx, marginPx, marginPx, marginPx)
 
         // Placement spacers (single-column layouts: exactly one is visible).
@@ -182,6 +192,47 @@ object WidgetRenderer {
             rv.setViewVisibility(R.id.spacer_right_bottom, if (scheduleAtBottom) View.GONE else View.VISIBLE)
         }
 
+        // Fixed-line visibility and the schedule row budget are computed up
+        // front (pure inputs from the model/spec) so the schedule fills the
+        // height actually left by the date/weather and agents lines.
+        val bannerText = StateText.banner(model.status, model.hasCache, model.fetchedAt, model.now)
+        val hideWeatherRow = unconfigured ||
+            model.status == FetchStatus.UNAUTHORIZED ||
+            spec.heightDp in 1.0..79.0 ||
+            spec.widthDp in 1.0..199.0
+        val weather = model.dashboard?.weather
+        val weatherDetailText = weather?.let { Format.weatherDetailLine(it) }
+        val weatherDetailVisible = prefs.showDateWeather && !hideWeatherRow &&
+            weather != null && spec.showWeatherDetail && weatherDetailText != null
+        val agentsSummary = Format.agentsSummary(model.dashboard?.agents, model.now)
+        val agentsSectionVisible = prefs.showAgents && !unconfigured &&
+            model.status != FetchStatus.UNAUTHORIZED &&
+            (spec.showBotsLine || spec.showUsageLine)
+        val botsLineVisible = agentsSectionVisible && spec.showBotsLine && agentsSummary.botsLine != null
+        val usageLineVisible = agentsSectionVisible && spec.showUsageLine && agentsSummary.usageLine != null
+        val agentsEmptyLineVisible = agentsSectionVisible && !botsLineVisible && !usageLineVisible
+        val annotatedAll = mergedAnnotated(model)
+        val scheduleBudget = LayoutModel.scheduleRowBudget(
+            ScheduleSpaceInput(
+                kind = kind,
+                widthDp = spec.widthDp,
+                heightDp = spec.heightDp,
+                fontScale = fontScale,
+                textSize = prefs.textSize,
+                marginDp = prefs.marginDp,
+                showSchedule = prefs.showSchedule,
+                showDateWeather = prefs.showDateWeather,
+                bannerVisible = !bannerText.isNullOrBlank(),
+                weatherRowVisible = prefs.showDateWeather && !hideWeatherRow,
+                weatherDetailVisible = weatherDetailVisible,
+                agentsVisible = agentsSectionVisible,
+                botsLineVisible = botsLineVisible,
+                usageLineVisible = usageLineVisible,
+                agentsEmptyLineVisible = agentsEmptyLineVisible,
+            ),
+        )
+        val scheduleRows = ScheduleLogic.displayRowsWithin(annotatedAll, today, scheduleBudget)
+
         val prefGravity = if (prefs.alignment == TextAlignmentSetting.RIGHT) Gravity.END else Gravity.START
         val unfoldedCenter = kind == LayoutKind.UNFOLDED && prefs.placement == Placement.CENTER_EMPTY
         val leftGravity = if (unfoldedCenter) Gravity.START else prefGravity
@@ -193,7 +244,7 @@ object WidgetRenderer {
             R.id.text_weather_detail, R.id.text_attribution,
         )
         for (id in leftIds) applyGravity(id, leftGravity)
-        for (i in 1..15) {
+        for (i in 1..scheduleRows.size) {
             scheduleTimeId(i)?.let { applyGravity(it, scheduleGravity) }
             scheduleTitleId(i)?.let { applyGravity(it, scheduleGravity) }
         }
@@ -233,12 +284,11 @@ object WidgetRenderer {
                 R.id.text_clock,
                 WidgetIntents.activityOrNull(context, WidgetIntents.calendarIntent(context, model.now), codeBase + 1),
             )
-            val banner = StateText.banner(model.status, model.hasCache, model.fetchedAt, model.now)
-            if (banner.isNullOrBlank()) {
+            if (bannerText.isNullOrBlank()) {
                 setVis(R.id.text_banner, View.GONE)
             } else {
                 setVis(R.id.text_banner, View.VISIBLE)
-                setText(R.id.text_banner, banner)
+                setText(R.id.text_banner, bannerText)
                 if (model.status == FetchStatus.NOT_CONFIGURED || model.status == FetchStatus.UNAUTHORIZED) {
                     rv.setOnClickPendingIntent(
                         R.id.text_banner,
@@ -254,19 +304,13 @@ object WidgetRenderer {
             // the tiniest entries, and where the attribution cannot fit next
             // to it (below 200dp wide the licence link would be clipped, so
             // the whole weather line goes).
-            val hideWeatherRow = unconfigured ||
-                model.status == FetchStatus.UNAUTHORIZED ||
-                spec.heightDp in 1.0..79.0 ||
-                spec.widthDp in 1.0..199.0
             rv.setViewVisibility(R.id.row_weather, if (hideWeatherRow) View.GONE else View.VISIBLE)
             if (!hideWeatherRow) {
-                val weather = model.dashboard?.weather
                 if (weather != null) {
                     setText(R.id.text_weather_main, Format.weatherLine(weather, prefs.locationLabel))
-                    val detailText = Format.weatherDetailLine(weather)
-                    if (spec.showWeatherDetail && detailText != null) {
+                    if (weatherDetailVisible) {
                         setVis(R.id.text_weather_detail, View.VISIBLE)
-                        setText(R.id.text_weather_detail, detailText)
+                        weatherDetailText?.let { setText(R.id.text_weather_detail, it) }
                     }
                     rv.setViewVisibility(R.id.image_weather, View.VISIBLE)
                     rv.setImageViewResource(R.id.image_weather, weatherIconRes(weather.code, weather.isDay))
@@ -298,24 +342,19 @@ object WidgetRenderer {
             }
         }
 
-        // ---- Schedule (grouped by day) ----
-        val annotatedAll = mergedAnnotated(model)
-        val showSchedule = prefs.showSchedule && spec.scheduleRows > 0
+        // ---- Schedule (grouped by day, filling the height left) ----
+        // Unused slots stay at their XML default (gone); only shown rows get actions.
+        val showSchedule = prefs.showSchedule && scheduleBudget > 0
         rv.setViewVisibility(R.id.section_schedule, if (showSchedule) View.VISIBLE else View.GONE)
         if (showSchedule) {
-            val rows = ScheduleLogic.displayRows(annotatedAll, today, spec.scheduleRows)
-            for (i in 1..15) {
+            val rows = scheduleRows
+            for (i in 1..rows.size) {
                 val containerId = scheduleSlotId(i) ?: continue
                 val timeId = scheduleTimeId(i) ?: continue
                 val timeWrapId = scheduleTimeWrapId(i) ?: continue
                 val titleId = scheduleTitleId(i) ?: continue
                 val headerId = scheduleHeaderId(i) ?: continue
-                val row = rows.getOrNull(i - 1)
-                if (row == null) {
-                    rv.setViewVisibility(containerId, View.GONE)
-                    rv.setOnClickPendingIntent(containerId, null)
-                    continue
-                }
+                val row = rows.getOrNull(i - 1) ?: continue
                 rv.setViewVisibility(containerId, View.VISIBLE)
                 when (row) {
                     is ScheduleLogic.DisplayRow.DayHeader -> {
@@ -390,22 +429,17 @@ object WidgetRenderer {
         }
 
         // ---- Agents: exactly two small lines ----
-        val showAgents = prefs.showAgents && !unconfigured &&
-            model.status != FetchStatus.UNAUTHORIZED &&
-            (spec.showBotsLine || spec.showUsageLine)
-        rv.setViewVisibility(R.id.section_agents, if (showAgents) View.VISIBLE else View.GONE)
-        if (showAgents) {
-            val summary = Format.agentsSummary(model.dashboard?.agents, model.now)
-            val botsVisible = spec.showBotsLine && summary.botsLine != null
-            setVis(R.id.text_agent_1, if (botsVisible) View.VISIBLE else View.GONE)
-            if (botsVisible) {
+        rv.setViewVisibility(R.id.section_agents, if (agentsSectionVisible) View.VISIBLE else View.GONE)
+        if (agentsSectionVisible) {
+            val summary = agentsSummary
+            setVis(R.id.text_agent_1, if (botsLineVisible) View.VISIBLE else View.GONE)
+            if (botsLineVisible) {
                 val prefix = if (summary.botsProblem) "⚠ " else ""
                 setText(R.id.text_agent_1, prefix + summary.botsLine)
                 setSize(R.id.text_agent_1, 13.5f * scale)
             }
-            val usageVisible = spec.showUsageLine && summary.usageLine != null
-            rv.setViewVisibility(R.id.row_usage_line, if (usageVisible) View.VISIBLE else View.GONE)
-            if (usageVisible) {
+            rv.setViewVisibility(R.id.row_usage_line, if (usageLineVisible) View.VISIBLE else View.GONE)
+            if (usageLineVisible) {
                 val prefix = if (summary.usageProblem) "⚠ " else ""
                 setText(R.id.text_usage_1, prefix + summary.usageLine)
                 setSize(R.id.text_usage_1, 13.5f * scale)
@@ -418,9 +452,8 @@ object WidgetRenderer {
                     ),
                 )
             }
-            val emptyVisible = !botsVisible && !usageVisible
-            setVis(R.id.text_agents_empty, if (emptyVisible) View.VISIBLE else View.GONE)
-            if (emptyVisible) {
+            setVis(R.id.text_agents_empty, if (agentsEmptyLineVisible) View.VISIBLE else View.GONE)
+            if (agentsEmptyLineVisible) {
                 setText(
                     R.id.text_agents_empty,
                     if (model.status == FetchStatus.UNAUTHORIZED) "토큰 확인 필요" else "에이전트 정보 없음",
@@ -459,6 +492,39 @@ object WidgetRenderer {
         13 -> R.id.row_schedule_time_13
         14 -> R.id.row_schedule_time_14
         15 -> R.id.row_schedule_time_15
+        16 -> R.id.row_schedule_time_16
+        17 -> R.id.row_schedule_time_17
+        18 -> R.id.row_schedule_time_18
+        19 -> R.id.row_schedule_time_19
+        20 -> R.id.row_schedule_time_20
+        21 -> R.id.row_schedule_time_21
+        22 -> R.id.row_schedule_time_22
+        23 -> R.id.row_schedule_time_23
+        24 -> R.id.row_schedule_time_24
+        25 -> R.id.row_schedule_time_25
+        26 -> R.id.row_schedule_time_26
+        27 -> R.id.row_schedule_time_27
+        28 -> R.id.row_schedule_time_28
+        29 -> R.id.row_schedule_time_29
+        30 -> R.id.row_schedule_time_30
+        31 -> R.id.row_schedule_time_31
+        32 -> R.id.row_schedule_time_32
+        33 -> R.id.row_schedule_time_33
+        34 -> R.id.row_schedule_time_34
+        35 -> R.id.row_schedule_time_35
+        36 -> R.id.row_schedule_time_36
+        37 -> R.id.row_schedule_time_37
+        38 -> R.id.row_schedule_time_38
+        39 -> R.id.row_schedule_time_39
+        40 -> R.id.row_schedule_time_40
+        41 -> R.id.row_schedule_time_41
+        42 -> R.id.row_schedule_time_42
+        43 -> R.id.row_schedule_time_43
+        44 -> R.id.row_schedule_time_44
+        45 -> R.id.row_schedule_time_45
+        46 -> R.id.row_schedule_time_46
+        47 -> R.id.row_schedule_time_47
+        48 -> R.id.row_schedule_time_48
         else -> null
     }
     private fun scheduleHeaderId(i: Int): Int? = when (i) {
@@ -477,6 +543,39 @@ object WidgetRenderer {
         13 -> R.id.text_schedule_13_header
         14 -> R.id.text_schedule_14_header
         15 -> R.id.text_schedule_15_header
+        16 -> R.id.text_schedule_16_header
+        17 -> R.id.text_schedule_17_header
+        18 -> R.id.text_schedule_18_header
+        19 -> R.id.text_schedule_19_header
+        20 -> R.id.text_schedule_20_header
+        21 -> R.id.text_schedule_21_header
+        22 -> R.id.text_schedule_22_header
+        23 -> R.id.text_schedule_23_header
+        24 -> R.id.text_schedule_24_header
+        25 -> R.id.text_schedule_25_header
+        26 -> R.id.text_schedule_26_header
+        27 -> R.id.text_schedule_27_header
+        28 -> R.id.text_schedule_28_header
+        29 -> R.id.text_schedule_29_header
+        30 -> R.id.text_schedule_30_header
+        31 -> R.id.text_schedule_31_header
+        32 -> R.id.text_schedule_32_header
+        33 -> R.id.text_schedule_33_header
+        34 -> R.id.text_schedule_34_header
+        35 -> R.id.text_schedule_35_header
+        36 -> R.id.text_schedule_36_header
+        37 -> R.id.text_schedule_37_header
+        38 -> R.id.text_schedule_38_header
+        39 -> R.id.text_schedule_39_header
+        40 -> R.id.text_schedule_40_header
+        41 -> R.id.text_schedule_41_header
+        42 -> R.id.text_schedule_42_header
+        43 -> R.id.text_schedule_43_header
+        44 -> R.id.text_schedule_44_header
+        45 -> R.id.text_schedule_45_header
+        46 -> R.id.text_schedule_46_header
+        47 -> R.id.text_schedule_47_header
+        48 -> R.id.text_schedule_48_header
         else -> null
     }
     private fun scheduleSlotId(i: Int): Int? = when (i) {
@@ -495,6 +594,39 @@ object WidgetRenderer {
         13 -> R.id.row_schedule_13
         14 -> R.id.row_schedule_14
         15 -> R.id.row_schedule_15
+        16 -> R.id.row_schedule_16
+        17 -> R.id.row_schedule_17
+        18 -> R.id.row_schedule_18
+        19 -> R.id.row_schedule_19
+        20 -> R.id.row_schedule_20
+        21 -> R.id.row_schedule_21
+        22 -> R.id.row_schedule_22
+        23 -> R.id.row_schedule_23
+        24 -> R.id.row_schedule_24
+        25 -> R.id.row_schedule_25
+        26 -> R.id.row_schedule_26
+        27 -> R.id.row_schedule_27
+        28 -> R.id.row_schedule_28
+        29 -> R.id.row_schedule_29
+        30 -> R.id.row_schedule_30
+        31 -> R.id.row_schedule_31
+        32 -> R.id.row_schedule_32
+        33 -> R.id.row_schedule_33
+        34 -> R.id.row_schedule_34
+        35 -> R.id.row_schedule_35
+        36 -> R.id.row_schedule_36
+        37 -> R.id.row_schedule_37
+        38 -> R.id.row_schedule_38
+        39 -> R.id.row_schedule_39
+        40 -> R.id.row_schedule_40
+        41 -> R.id.row_schedule_41
+        42 -> R.id.row_schedule_42
+        43 -> R.id.row_schedule_43
+        44 -> R.id.row_schedule_44
+        45 -> R.id.row_schedule_45
+        46 -> R.id.row_schedule_46
+        47 -> R.id.row_schedule_47
+        48 -> R.id.row_schedule_48
         else -> null
     }
 
@@ -514,6 +646,39 @@ object WidgetRenderer {
         13 -> R.id.text_schedule_time_13
         14 -> R.id.text_schedule_time_14
         15 -> R.id.text_schedule_time_15
+        16 -> R.id.text_schedule_time_16
+        17 -> R.id.text_schedule_time_17
+        18 -> R.id.text_schedule_time_18
+        19 -> R.id.text_schedule_time_19
+        20 -> R.id.text_schedule_time_20
+        21 -> R.id.text_schedule_time_21
+        22 -> R.id.text_schedule_time_22
+        23 -> R.id.text_schedule_time_23
+        24 -> R.id.text_schedule_time_24
+        25 -> R.id.text_schedule_time_25
+        26 -> R.id.text_schedule_time_26
+        27 -> R.id.text_schedule_time_27
+        28 -> R.id.text_schedule_time_28
+        29 -> R.id.text_schedule_time_29
+        30 -> R.id.text_schedule_time_30
+        31 -> R.id.text_schedule_time_31
+        32 -> R.id.text_schedule_time_32
+        33 -> R.id.text_schedule_time_33
+        34 -> R.id.text_schedule_time_34
+        35 -> R.id.text_schedule_time_35
+        36 -> R.id.text_schedule_time_36
+        37 -> R.id.text_schedule_time_37
+        38 -> R.id.text_schedule_time_38
+        39 -> R.id.text_schedule_time_39
+        40 -> R.id.text_schedule_time_40
+        41 -> R.id.text_schedule_time_41
+        42 -> R.id.text_schedule_time_42
+        43 -> R.id.text_schedule_time_43
+        44 -> R.id.text_schedule_time_44
+        45 -> R.id.text_schedule_time_45
+        46 -> R.id.text_schedule_time_46
+        47 -> R.id.text_schedule_time_47
+        48 -> R.id.text_schedule_time_48
         else -> null
     }
 
@@ -533,6 +698,39 @@ object WidgetRenderer {
         13 -> R.id.text_schedule_13
         14 -> R.id.text_schedule_14
         15 -> R.id.text_schedule_15
+        16 -> R.id.text_schedule_16
+        17 -> R.id.text_schedule_17
+        18 -> R.id.text_schedule_18
+        19 -> R.id.text_schedule_19
+        20 -> R.id.text_schedule_20
+        21 -> R.id.text_schedule_21
+        22 -> R.id.text_schedule_22
+        23 -> R.id.text_schedule_23
+        24 -> R.id.text_schedule_24
+        25 -> R.id.text_schedule_25
+        26 -> R.id.text_schedule_26
+        27 -> R.id.text_schedule_27
+        28 -> R.id.text_schedule_28
+        29 -> R.id.text_schedule_29
+        30 -> R.id.text_schedule_30
+        31 -> R.id.text_schedule_31
+        32 -> R.id.text_schedule_32
+        33 -> R.id.text_schedule_33
+        34 -> R.id.text_schedule_34
+        35 -> R.id.text_schedule_35
+        36 -> R.id.text_schedule_36
+        37 -> R.id.text_schedule_37
+        38 -> R.id.text_schedule_38
+        39 -> R.id.text_schedule_39
+        40 -> R.id.text_schedule_40
+        41 -> R.id.text_schedule_41
+        42 -> R.id.text_schedule_42
+        43 -> R.id.text_schedule_43
+        44 -> R.id.text_schedule_44
+        45 -> R.id.text_schedule_45
+        46 -> R.id.text_schedule_46
+        47 -> R.id.text_schedule_47
+        48 -> R.id.text_schedule_48
         else -> null
     }
 }

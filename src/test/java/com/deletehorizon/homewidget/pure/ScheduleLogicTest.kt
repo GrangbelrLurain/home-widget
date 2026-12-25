@@ -367,6 +367,115 @@ class ScheduleLogicTest {
         assertTrue(rows.none { it is ScheduleLogic.DisplayRow.Overflow })
     }
 
+    private fun annotatedDevices(
+        specs: List<Triple<Long, String, String>>,
+        today: LocalDate,
+        now: Instant,
+    ): List<ScheduleLogic.Annotated> {
+        val devices = specs.map { (id, title, startIso) ->
+            val start = Instant.parse(startIso)
+            device(id, title, start, start.plusSeconds(3600))
+        }
+        return ScheduleLogic.annotate(
+            ScheduleLogic.merge(emptyList(), devices, today = today), now,
+        )
+    }
+
+    @Test
+    fun displayRowsWithinExactFitHasNoOverflow() {
+        val today = LocalDate.of(2026, 12, 24)
+        val now = Instant.parse("2026-12-24T01:00:00Z") // 10:00 KST
+        val annotated = annotatedDevices(
+            listOf(
+                Triple(80L, "오늘1", "2026-12-24T05:00:00Z"),
+                Triple(81L, "오늘2", "2026-12-24T06:00:00Z"),
+                Triple(82L, "내일1", "2026-12-25T00:00:00Z"),
+                Triple(83L, "내일2", "2026-12-25T01:00:00Z"),
+            ),
+            today, now,
+        )
+        val rows = ScheduleLogic.displayRowsWithin(annotated, today, maxRows = 6)
+        assertEquals(6, rows.size)
+        assertTrue(rows.none { it is ScheduleLogic.DisplayRow.Overflow })
+        // One row too few: the last item and the overflow line swap places and
+        // the count stays exact (not 2 headers-only rows, no orphan header).
+        val tight = ScheduleLogic.displayRowsWithin(annotated, today, maxRows = 5)
+        assertEquals(4, tight.size)
+        assertEquals(ScheduleLogic.DisplayRow.Overflow(2), tight.last())
+        assertTrue(tight.first() is ScheduleLogic.DisplayRow.DayHeader)
+        assertTrue(tight[tight.size - 2] is ScheduleLogic.DisplayRow.Item)
+    }
+
+    @Test
+    fun displayRowsWithinNeverLeavesOrphanDayHeader() {
+        val today = LocalDate.of(2026, 12, 24)
+        val now = Instant.parse("2026-12-24T01:00:00Z")
+        val annotated = annotatedDevices(
+            listOf(
+                Triple(90L, "오늘1", "2026-12-24T05:00:00Z"),
+                Triple(91L, "내일1", "2026-12-25T00:00:00Z"),
+                Triple(92L, "내일2", "2026-12-25T01:00:00Z"),
+                Triple(93L, "내일3", "2026-12-25T02:00:00Z"),
+            ),
+            today, now,
+        )
+        for (budget in 1..7) {
+            val rows = ScheduleLogic.displayRowsWithin(annotated, today, maxRows = budget)
+            assertTrue("budget=$budget rows=$rows", rows.size <= budget)
+            assertTrue(
+                "budget=$budget orphan header in $rows",
+                rows.lastOrNull() !is ScheduleLogic.DisplayRow.DayHeader,
+            )
+            // Every header is immediately followed by one of its items.
+            for (i in rows.indices) {
+                if (rows[i] is ScheduleLogic.DisplayRow.DayHeader) {
+                    assertTrue(
+                        "budget=$budget header at $i not followed by item: $rows",
+                        i + 1 < rows.size && rows[i + 1] is ScheduleLogic.DisplayRow.Item,
+                    )
+                }
+            }
+        }
+        // Tightest useful budget shows today's header+item and an exact overflow.
+        val rows = ScheduleLogic.displayRowsWithin(annotated, today, maxRows = 3)
+        assertEquals(ScheduleLogic.DisplayRow.DayHeader("오늘"), rows[0])
+        assertEquals("오늘1", (rows[1] as ScheduleLogic.DisplayRow.Item).annotated.item.title)
+        assertEquals(ScheduleLogic.DisplayRow.Overflow(3), rows[2])
+    }
+
+    @Test
+    fun displayRowsWithinHandlesZeroOneAndFinishedOnlyHidden() {
+        val today = LocalDate.of(2026, 12, 24)
+        val now = Instant.parse("2026-12-24T01:00:00Z")
+        assertEquals(emptyList<ScheduleLogic.DisplayRow>(), ScheduleLogic.displayRowsWithin(emptyList(), today, 5))
+        val one = annotatedDevices(
+            listOf(Triple(95L, "하나", "2026-12-24T05:00:00Z")), today, now,
+        )
+        assertEquals(2, ScheduleLogic.displayRowsWithin(one, today, 2).size)
+        // Budget 1 cannot hold header+item, so only the exact overflow remains.
+        assertEquals(
+            listOf(ScheduleLogic.DisplayRow.Overflow(1)),
+            ScheduleLogic.displayRowsWithin(one, today, 1),
+        )
+        assertTrue(ScheduleLogic.displayRowsWithin(one, today, 0).isEmpty())
+        // A finished item dropped to fit is not counted in the overflow.
+        val withFinished = annotatedDevices(
+            listOf(
+                Triple(96L, "끝난 것", "2026-12-23T22:00:00Z"), // 07:00 KST today, finished
+                Triple(97L, "예정1", "2026-12-24T05:00:00Z"),
+                Triple(98L, "예정2", "2026-12-24T06:00:00Z"),
+            ),
+            today, now,
+        )
+        val rows = ScheduleLogic.displayRowsWithin(withFinished, today, maxRows = 3)
+        assertEquals(3, rows.size)
+        assertTrue(rows.none { it is ScheduleLogic.DisplayRow.Overflow })
+        assertEquals(
+            listOf("예정1", "예정2"),
+            rows.filterIsInstance<ScheduleLogic.DisplayRow.Item>().map { it.annotated.item.title },
+        )
+    }
+
     @Test
     fun nextBoundaryIncludesMidnightAndAgentStaleFlip() {
         val now = Instant.parse("2026-12-23T14:00:00Z") // 12-23 23:00 KST

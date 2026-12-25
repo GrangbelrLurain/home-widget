@@ -238,13 +238,16 @@ class WidgetRemoteViewsTest {
         assertTrue(texts.any { it.trim() == "최고 15° 최저 8° · 미세 보통 · 초미세 보통" })
         assertEquals(1, texts.count { it.trim() == "Open-Meteo" })
         assertTrue(texts.none { it.contains("미세먼지") })
-        // Grouped schedule: day headers, max 3 items, exact overflow count.
+        // Grouped schedule fills the height: at 700dp every fixture item fits,
+        // so there is no overflow line (previously capped at 3 items + 외 2개).
         assertTrue(texts.any { it.trim() == "오늘" })
         assertTrue(texts.any { it.trim() == "내일" })
         assertTrue(texts.any { it.contains("진행 중") && it.contains("팀 회의") })
         assertTrue(texts.any { it.contains("호텔 체크인") })
         assertTrue(texts.any { it.trim() == "15:00" })
-        assertTrue(texts.any { it.trim() == "외 2개" })
+        assertTrue(texts.any { it.contains("박물관 관람") })
+        assertTrue(texts.any { it.contains("자유 일정") })
+        assertTrue(texts.none { Regex("외 \\d+개").matches(it.trim()) })
         // Agents: two healthy lines, used share and the real report time.
         assertTrue(texts.any { it.contains("집사 작업 중") && it.contains("사서 대기") })
         assertTrue(texts.any { it.contains("Claude 16% 사용") && it.contains("09:55 갱신") })
@@ -254,6 +257,86 @@ class WidgetRemoteViewsTest {
         assertTrue(texts.none { it.contains("작업자 0") })
         // The subscribed iCal copy must have been deduped away.
         assertTrue(texts.none { it.contains("구독") })
+    }
+
+    private fun visibleScheduleTitles(view: View): List<String> =
+        allViews(view).filterIsInstance<TextView>()
+            .filter { it.visibility == View.VISIBLE && !isShadowDuplicate(it) }
+            .map { it.text.toString() }
+            .filter { it.contains("채움 일정") || it.contains("진행 회의") || it.contains("아침 마감 확인") }
+
+    private fun overflowCount(view: View): Int? {
+        val texts = allViews(view).filterIsInstance<TextView>()
+            .filter { it.visibility == View.VISIBLE && !isShadowDuplicate(it) }
+            .map { it.text.toString().trim() }
+        val match = texts.firstOrNull { Regex("외 \\d+개").matches(it) } ?: return null
+        return match.removePrefix("외 ").removeSuffix("개").toInt()
+    }
+
+    @Test
+    fun scheduleFillsHeightAtRealisticSizesWithoutClippingOrOverlap() {
+        for ((w, h) in listOf(360 to 300, 360 to 500, 360 to 700, 360 to 840, 750 to 700)) {
+            val view = applySpec(
+                LayoutModel.specForSize(w.toDouble(), h.toDouble()),
+                w, h,
+                modelOverride = WidgetFixtures.filledModel(marginDp = 20),
+            )
+            assertNothingClippedOrOverlapping(view, "fill=${w}x${h}")
+        }
+        // Taller widgets show more of the 21 events; the bottom agents line is
+        // never clipped or overlapped by the schedule.
+        fun shownAt(h: Int): Pair<Int, Int?> {
+            val view = applySpec(
+                LayoutModel.specForSize(360.0, h.toDouble()),
+                360, h,
+                modelOverride = WidgetFixtures.filledModel(marginDp = 20),
+            )
+            val usage = view.findViewById<TextView>(R.id.text_usage_1)
+            assertEquals("h=$h usage visible", View.VISIBLE, usage.visibility)
+            val usageRect = absRect(view, usage)
+            assertTrue("h=$h usage clipped $usageRect", usageRect.bottom <= view.height)
+            return visibleScheduleTitles(view).size to overflowCount(view)
+        }
+        val (at300, overflow300) = shownAt(300)
+        val (at500, _) = shownAt(500)
+        val (at840, overflow840) = shownAt(840)
+        assertTrue("300dp shows $at300", at300 in 1..6)
+        assertTrue("500dp shows $at500 > 300dp $at300", at500 > at300)
+        assertTrue("840dp shows $at840", at840 >= 18)
+        // 20 unfinished events in total (one finished, dropped first at 300dp):
+        // shown unfinished titles + the exact overflow count = 20.
+        assertTrue("overflow at 300dp expected", overflow300 != null)
+        assertEquals(20, at300 + overflow300!!)
+        assertEquals(null, overflow840)
+    }
+
+    @Test
+    fun scheduleFillRespectsAgentsOffAndLargeText() {
+        // Agents off frees its lines for more schedule rows at the same height.
+        val base = WidgetFixtures.filledModel(marginDp = 20)
+        val withAgents = applySpec(
+            LayoutModel.specForSize(360.0, 500.0), 360, 500, modelOverride = base,
+        )
+        val withoutAgents = applySpec(
+            LayoutModel.specForSize(360.0, 500.0), 360, 500,
+            modelOverride = base.copy(
+                prefs = base.prefs.copy(showAgents = false),
+            ),
+        )
+        assertNothingClippedOrOverlapping(withAgents, "fill-agents-on 360x500")
+        assertNothingClippedOrOverlapping(withoutAgents, "fill-agents-off 360x500")
+        assertTrue(
+            "agents off shows more: on=${visibleScheduleTitles(withAgents).size} " +
+                "off=${visibleScheduleTitles(withoutAgents).size}",
+            visibleScheduleTitles(withoutAgents).size > visibleScheduleTitles(withAgents).size,
+        )
+        // Large widget text setting + system font scale 1.3 must still fit.
+        val large = base.copy(prefs = base.prefs.copy(textSize = TextSizeSetting.LARGE))
+        val view = applySpec(
+            LayoutModel.specForSize(360.0, 700.0), 360, 700,
+            fontScale = 1.3f, modelOverride = large,
+        )
+        assertNothingClippedOrOverlapping(view, "fill-large-font 360x700")
     }
 
     @Test
@@ -732,6 +815,72 @@ class WidgetRemoteViewsTest {
         val rv = WidgetRenderer.responsiveRemoteViews(context, model, widgetId = 3)
         val view = rv.apply(context, FrameLayout(context))
         assertNotNull(view)
+    }
+
+    @Test
+    fun responsiveRemoteViewsParcelSizeIsBounded() {
+        val rv = WidgetRenderer.responsiveRemoteViews(
+            context, WidgetFixtures.filledModel(marginDp = 20), widgetId = 3,
+        )
+        val parcel = android.os.Parcel.obtain()
+        try {
+            rv.writeToParcel(parcel, 0)
+            val size = parcel.marshall().size
+            assertTrue("parcel size=$size", size > 0)
+            // Must stay well under the ~1MB Binder transaction limit.
+            assertTrue("parcel size=$size", size < 900_000)
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    @Test
+    fun responsiveRemoteViewsUsesReportedActualSizesWhenPresent() {
+        val manager = android.appwidget.AppWidgetManager.getInstance(context)
+        @Suppress("DEPRECATION")
+        val options = android.os.Bundle().apply {
+            putParcelableArrayList(
+                android.appwidget.AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                arrayListOf(
+                    android.util.SizeF(360f, 840f),
+                    android.util.SizeF(750f, 700f),
+                    android.util.SizeF(360f, 840f), // duplicate: reused once
+                ),
+            )
+        }
+        // The shadow only keeps options for a bound widget id.
+        shadowOf(manager).bindAppWidgetId(
+            9,
+            android.content.ComponentName(
+                context.packageName,
+                com.deletehorizon.homewidget.widget.HomeWidgetProvider::class.java.name,
+            ),
+        )
+        manager.updateAppWidgetOptions(9, options)
+        val rv = WidgetRenderer.responsiveRemoteViews(
+            context, WidgetFixtures.filledModel(marginDp = 20), widgetId = 9,
+        )
+        // Responsive RemoteViews keeps one sized entry per size (mIdealSize).
+        fun fieldValue(target: Any, name: String): Any? {
+            var cls: Class<*>? = target.javaClass
+            while (cls != null) {
+                val field = cls.declaredFields.firstOrNull { it.name == name }
+                if (field != null) {
+                    field.isAccessible = true
+                    return field.get(target)
+                }
+                cls = cls.superclass
+            }
+            return null
+        }
+        @Suppress("UNCHECKED_CAST")
+        val sized = fieldValue(rv, "mSizedRemoteViews") as? List<RemoteViews>
+        assertNotNull(sized)
+        val idealSizes = sized!!.map { fieldValue(it, "mIdealSize") as android.util.SizeF }.toSet()
+        assertEquals(
+            setOf(android.util.SizeF(360f, 840f), android.util.SizeF(750f, 700f)),
+            idealSizes,
+        )
     }
 
     private fun extractPendingIntents(rv: RemoteViews): List<PendingIntent> {

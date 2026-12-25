@@ -51,22 +51,149 @@ class LayoutAndUrlTest {
     }
 
     @Test
-    fun specsDeriveRowsFromHeightAndShrinkAtLargeFontScale() {
-        assertEquals(1, LayoutModel.specForSize(110.0, 110.0).scheduleRows)
-        assertEquals(0, LayoutModel.specForSize(110.0, 55.0).scheduleRows)
+    fun specsDeriveSectionFlagsFromHeight() {
+        // Schedule rows are no longer a fixed cap in the spec; they are derived
+        // from the remaining height by scheduleRowBudget (tested below).
         assertFalse(LayoutModel.specForSize(110.0, 55.0).showBotsLine)
         assertFalse(LayoutModel.specForSize(110.0, 55.0).showUsageLine)
         assertFalse(LayoutModel.specForSize(110.0, 110.0).showBotsLine)
         assertFalse(LayoutModel.specForSize(110.0, 110.0).showUsageLine)
-        // Cover screen (cover and tall kinds) shows at most 3 schedule items in total.
-        assertEquals(3, LayoutModel.specForSize(300.0, 450.0).scheduleRows)
-        assertEquals(3, LayoutModel.specForSize(300.0, 650.0).scheduleRows)
-        assertEquals(3, LayoutModel.specForSize(360.0, 700.0).scheduleRows)
-        assertTrue(LayoutModel.specForSize(600.0, 700.0).scheduleRows >= 5)
         assertTrue(LayoutModel.specForSize(300.0, 450.0).showUsageLine)
-        val normal = LayoutModel.specForSize(300.0, 450.0)
-        val largeFont = LayoutModel.specForSize(300.0, 450.0, fontScale = 1.3f)
-        assertTrue(largeFont.scheduleRows < normal.scheduleRows)
+    }
+
+    private fun spaceInput(
+        widthDp: Double,
+        heightDp: Double,
+        fontScale: Float = 1f,
+        textSize: TextSizeSetting = TextSizeSetting.NORMAL,
+        marginDp: Int = 20,
+        showDateWeather: Boolean = true,
+        weatherDetailVisible: Boolean = heightDp >= 350.0,
+        agentsVisible: Boolean = true,
+    ) = LayoutModel.ScheduleSpaceInput(
+        kind = LayoutModel.kindForSize(widthDp, heightDp),
+        widthDp = widthDp,
+        heightDp = heightDp,
+        fontScale = fontScale,
+        textSize = textSize,
+        marginDp = marginDp,
+        showDateWeather = showDateWeather,
+        weatherRowVisible = showDateWeather && widthDp >= 200.0 && heightDp > 79.0,
+        weatherDetailVisible = weatherDetailVisible,
+        agentsVisible = agentsVisible,
+        botsLineVisible = agentsVisible,
+        usageLineVisible = agentsVisible,
+    )
+
+    @Test
+    fun scheduleRowBudgetGrowsWithHeightAndCapsAtSlots() {
+        val at300 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 300.0))
+        val at500 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 500.0))
+        val at700 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 700.0))
+        val at840 = LayoutModel.scheduleRowBudget(spaceInput(360.0, 840.0))
+        assertTrue("300dp budget=$at300", at300 in 1..6)
+        assertTrue("500dp budget=$at500 should exceed 300dp", at500 > at300)
+        assertTrue("700dp budget=$at700 should exceed 500dp", at700 > at500)
+        // A long cover screen holds a full multi-day list (21 items + headers).
+        assertTrue("840dp budget=$at840", at840 >= 25)
+        assertEquals(
+            LayoutModel.MAX_SCHEDULE_SLOTS,
+            LayoutModel.scheduleRowBudget(spaceInput(360.0, 2000.0)),
+        )
+        assertEquals(0, LayoutModel.scheduleRowBudget(spaceInput(110.0, 55.0)))
+        assertEquals(
+            0,
+            LayoutModel.scheduleRowBudget(
+                spaceInput(360.0, 700.0).copy(showSchedule = false),
+            ),
+        )
+    }
+
+    @Test
+    fun scheduleRowBudgetShrinksWithLargerText() {
+        val h = 700.0
+        val small = LayoutModel.scheduleRowBudget(
+            spaceInput(360.0, h, textSize = TextSizeSetting.SMALL),
+        )
+        val normal = LayoutModel.scheduleRowBudget(
+            spaceInput(360.0, h, textSize = TextSizeSetting.NORMAL),
+        )
+        val large = LayoutModel.scheduleRowBudget(
+            spaceInput(360.0, h, textSize = TextSizeSetting.LARGE),
+        )
+        val font13 = LayoutModel.scheduleRowBudget(spaceInput(360.0, h, fontScale = 1.3f))
+        val largeFont13 = LayoutModel.scheduleRowBudget(
+            spaceInput(360.0, h, fontScale = 1.3f, textSize = TextSizeSetting.LARGE),
+        )
+        assertTrue("SMALL=$small NORMAL=$normal", small > normal)
+        assertTrue("NORMAL=$normal LARGE=$large", normal > large)
+        assertTrue("fontScale1.3=$font13 NORMAL=$normal", font13 < normal)
+        assertTrue("large+1.3=$largeFont13 font1.3=$font13", largeFont13 < font13)
+    }
+
+    @Test
+    fun scheduleRowBudgetUsesHeightFreedByHiddenSections() {
+        val h = 700.0
+        val withAgents = LayoutModel.scheduleRowBudget(spaceInput(360.0, h))
+        val withoutAgents = LayoutModel.scheduleRowBudget(
+            spaceInput(360.0, h, agentsVisible = false),
+        )
+        assertTrue("no-agents=$withoutAgents with-agents=$withAgents", withoutAgents > withAgents)
+        val withDetail = LayoutModel.scheduleRowBudget(
+            spaceInput(360.0, h, weatherDetailVisible = true),
+        )
+        val withoutDetail = LayoutModel.scheduleRowBudget(
+            spaceInput(360.0, h, weatherDetailVisible = false),
+        )
+        assertTrue("no-detail=$withoutDetail with-detail=$withDetail", withoutDetail >= withDetail)
+        val withoutDate = LayoutModel.scheduleRowBudget(
+            spaceInput(360.0, h, showDateWeather = false, weatherDetailVisible = false),
+        )
+        assertTrue("no-date=$withoutDate with-date=$withDetail", withoutDate > withDetail)
+        // Wider margin leaves less room.
+        val wideMargin = LayoutModel.scheduleRowBudget(spaceInput(360.0, h, marginDp = 32))
+        assertTrue("margin32=$wideMargin margin20=$withAgents", wideMargin < withAgents)
+    }
+
+    @Test
+    fun scheduleRowBudgetUnfoldedUsesOnlyScheduleColumn() {
+        val withLeft = LayoutModel.scheduleRowBudget(
+            spaceInput(750.0, 700.0, agentsVisible = true),
+        )
+        val withoutLeft = LayoutModel.scheduleRowBudget(
+            spaceInput(
+                750.0, 700.0, agentsVisible = false, weatherDetailVisible = false,
+            ),
+        )
+        assertEquals(withLeft, withoutLeft)
+        assertTrue("unfolded 750x700 budget=$withLeft", withLeft >= 20)
+    }
+
+    @Test
+    fun sizesForResponsiveFallsBackDedupesAndCaps() {
+        assertEquals(LayoutModel.entries, LayoutModel.sizesForResponsive(null))
+        assertEquals(LayoutModel.entries, LayoutModel.sizesForResponsive(emptyList()))
+        assertEquals(
+            LayoutModel.entries,
+            LayoutModel.sizesForResponsive(listOf(SizeEntry(0.0, 100.0))),
+        )
+        val deduped = LayoutModel.sizesForResponsive(
+            listOf(
+                SizeEntry(360.0, 840.0),
+                SizeEntry(360.0, 840.0),
+                SizeEntry(750.0, 700.0),
+            ),
+        )
+        assertEquals(
+            listOf(SizeEntry(360.0, 840.0), SizeEntry(750.0, 700.0)),
+            deduped,
+        )
+        // More than the RemoteViews map limit: capped, extremes kept.
+        val many = (1..20).map { SizeEntry(100.0 + it, 100.0 + it * 10) }
+        val capped = LayoutModel.sizesForResponsive(many)
+        assertEquals(LayoutModel.MAX_RESPONSIVE_ENTRIES, capped.size)
+        assertEquals(many.first(), capped.first())
+        assertEquals(many.last(), capped.last())
     }
 
     @Test
@@ -90,28 +217,6 @@ class LayoutAndUrlTest {
         assertFalse(LayoutModel.specForSize(600.0, 400.0, fontScale = 1.3f).showWeatherDetail)
         assertTrue(LayoutModel.specForSize(300.0, 450.0, fontScale = 1.3f).showWeatherDetail)
         assertTrue(LayoutModel.specForSize(600.0, 700.0, fontScale = 1.3f).showWeatherDetail)
-    }
-
-    @Test
-    fun scheduleRowsAtNormalFontScaleUnchangedOnEntries300dpAndUp() {
-        // The detail line must not cost schedule rows at normal font scale.
-        val expected = mapOf(
-            (300.0 to 300.0) to 3,
-            (300.0 to 450.0) to 3,
-            (300.0 to 650.0) to 3,
-            (600.0 to 400.0) to 5,
-            (600.0 to 550.0) to 6,
-            (600.0 to 700.0) to 7,
-            (600.0 to 800.0) to 7,
-        )
-        for (entry in expected) {
-            val size = entry.key
-            assertEquals(
-                "spec ${size.first}x${size.second}",
-                entry.value,
-                LayoutModel.specForSize(size.first, size.second).scheduleRows,
-            )
-        }
     }
 
     @Test

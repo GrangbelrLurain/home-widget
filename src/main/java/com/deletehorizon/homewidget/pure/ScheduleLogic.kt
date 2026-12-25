@@ -206,7 +206,35 @@ object ScheduleLogic {
         maxItems: Int,
     ): List<DisplayRow> {
         if (maxItems <= 0) return emptyList()
-        val selected = selectForDisplay(annotated, maxItems)
+        return buildDisplayRows(selectForDisplay(annotated, maxItems), annotated, today)
+    }
+
+    /**
+     * Grouped display rows fitting a total budget of [maxRows] rows, where day
+     * headers and the overflow line count as rows too. As many items as fit are
+     * shown (ongoing and next keep their priority via [selectForDisplay]); a
+     * day header is never left without an item under it, and the overflow row
+     * (present only when unfinished items are hidden) always carries their
+     * exact count. When everything fits there is no overflow row.
+     */
+    fun displayRowsWithin(
+        annotated: List<Annotated>,
+        today: LocalDate,
+        maxRows: Int,
+    ): List<DisplayRow> {
+        if (maxRows <= 0) return emptyList()
+        for (itemLimit in annotated.size downTo 0) {
+            val rows = buildDisplayRows(selectForDisplay(annotated, itemLimit), annotated, today)
+            if (rows.size <= maxRows) return rows
+        }
+        return emptyList()
+    }
+
+    private fun buildDisplayRows(
+        selected: List<Annotated>,
+        annotated: List<Annotated>,
+        today: LocalDate,
+    ): List<DisplayRow> {
         val rows = mutableListOf<DisplayRow>()
         var lastDay: LocalDate? = null
         for (a in selected) {

@@ -110,6 +110,60 @@ class WidgetScreenshotTest {
         }
     }
 
+    /**
+     * Schedule-fill screenshots: the 21-event multi-day fixture at the owner's
+     * long cover size (360x840), a shorter cover (360x500) and unfolded
+     * (750x700), over the same three synthetic backgrounds.
+     */
+    @Test
+    fun renderScheduleFillScreenshots() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val outDir = screenshotsDir()
+        outDir.mkdirs()
+        val cjkRegular = fontFile("NotoSansCJKkr-Regular.otf")
+        val cjkBold = fontFile("NotoSansCJKkr-Bold.otf")
+        val krFont = fontFile("NotoSansKR.ttf")
+        val regularTypeface = cjkRegular?.let { Typeface.createFromFile(it) }
+            ?: krFont?.let { Typeface.createFromFile(it) }
+        val boldTypeface = cjkBold?.let { Typeface.createFromFile(it) }
+            ?: regularTypeface?.let { Typeface.create(it, Typeface.BOLD) }
+        val model = WidgetFixtures.filledModel(marginDp = 20)
+        val fillSizes = listOf(
+            Triple("cover-360x840", 360, 840),
+            Triple("cover-360x500", 360, 500),
+            Triple("unfolded-750x700", 750, 700),
+        )
+        for ((sizeName, wDp, hDp) in fillSizes) {
+            val spec = LayoutModel.specForSize(wDp.toDouble(), hDp.toDouble())
+            for (bg in Bg.values()) {
+                val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 9)
+                val view = rv.apply(context, FrameLayout(context))
+                if (regularTypeface != null) applyFont(view, regularTypeface, boldTypeface)
+                val wPx = (wDp * 2f).toInt()
+                val hPx = (hDp * 2f).toInt()
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
+                )
+                view.layout(0, 0, wPx, hPx)
+                val bitmap = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                drawBackground(canvas, wPx, hPx, bg)
+                view.draw(canvas)
+                val file = File(outDir, "widget_${sizeName}_fill_${bg.name.lowercase()}.png")
+                FileOutputStream(file).use { out ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                }
+                bitmap.recycle()
+                println("screenshot saved: ${file.absolutePath}")
+            }
+        }
+    }
+
     private fun scenarioModel(scenario: Scenario): RenderModel {
         val base = WidgetFixtures.model(marginDp = 20)
         return when (scenario) {
