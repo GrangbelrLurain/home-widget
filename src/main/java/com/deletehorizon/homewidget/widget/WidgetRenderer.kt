@@ -286,6 +286,7 @@ object WidgetRenderer {
             )
             if (bannerText.isNullOrBlank()) {
                 setVis(R.id.text_banner, View.GONE)
+                rv.setOnClickPendingIntent(R.id.text_banner, null)
             } else {
                 setVis(R.id.text_banner, View.VISIBLE)
                 setText(R.id.text_banner, bannerText)
@@ -294,6 +295,9 @@ object WidgetRenderer {
                         R.id.text_banner,
                         WidgetIntents.activityOrNull(context, WidgetIntents.settingsIntent(context), codeBase + 8),
                     )
+                } else {
+                    // A previous reapplied render may have set the settings tap.
+                    rv.setOnClickPendingIntent(R.id.text_banner, null)
                 }
             }
             // Weather detail line (today's high/low + PM grades) follows the
@@ -333,6 +337,7 @@ object WidgetRenderer {
                     )
                     rv.setViewVisibility(R.id.image_weather, View.GONE)
                     setVis(R.id.text_attribution, View.GONE)
+                    rv.setOnClickPendingIntent(R.id.text_attribution, null)
                 }
                 val weatherPending =
                     WidgetIntents.activityOrNull(context, WidgetIntents.weatherIntent(context), codeBase + 2)
@@ -361,6 +366,7 @@ object WidgetRenderer {
                         // Header starts at the left edge (above the time column)
                         // in its own bold view; the whole time wrapper is gone.
                         rv.setViewVisibility(timeWrapId, View.GONE)
+                        setVis(timeId, View.GONE)
                         setVis(titleId, View.GONE)
                         setVis(headerId, View.VISIBLE)
                         setText(headerId, row.label)
@@ -380,6 +386,12 @@ object WidgetRenderer {
                         if (a.finished) {
                             rv.setTextColor(timeId, 0xB3FFFFFF.toInt())
                             rv.setTextColor(titleId, 0xB3FFFFFF.toInt())
+                        } else {
+                            // Restore the default white: this slot may have
+                            // shown a finished/overflow row on a previous
+                            // RemoteViews reapplied onto the same view.
+                            rv.setTextColor(timeId, 0xFFFFFFFF.toInt())
+                            rv.setTextColor(titleId, 0xFFFFFFFF.toInt())
                         }
                         val intent = when (a.item.source) {
                             ScheduleSource.ITINERARY -> {
@@ -399,6 +411,7 @@ object WidgetRenderer {
                     }
                     is ScheduleLogic.DisplayRow.Overflow -> {
                         rv.setViewVisibility(timeWrapId, View.GONE)
+                        setVis(timeId, View.GONE)
                         setVis(headerId, View.GONE)
                         setVis(titleId, View.VISIBLE)
                         setText(titleId, "외 ${row.count}개")
@@ -425,7 +438,19 @@ object WidgetRenderer {
                 )
             } else {
                 setVis(R.id.text_schedule_empty, View.GONE)
+                rv.setOnClickPendingIntent(R.id.text_schedule_empty, null)
             }
+        }
+
+        // Slots this render does not use must be hidden explicitly, with their
+        // clicks cleared: the launcher reapplies RemoteViews onto the existing
+        // view hierarchy when the layout is unchanged, so rows and click
+        // actions from a previous render would otherwise survive. Only the
+        // container GONE + click clear are sent for unused slots.
+        for (i in (scheduleRows.size + 1)..LayoutModel.MAX_SCHEDULE_SLOTS) {
+            val containerId = scheduleSlotId(i) ?: continue
+            rv.setViewVisibility(containerId, View.GONE)
+            rv.setOnClickPendingIntent(containerId, null)
         }
 
         // ---- Agents: exactly two small lines ----
@@ -451,6 +476,8 @@ object WidgetRenderer {
                         codeBase + 4,
                     ),
                 )
+            } else {
+                rv.setOnClickPendingIntent(R.id.button_refresh, null)
             }
             setVis(R.id.text_agents_empty, if (agentsEmptyLineVisible) View.VISIBLE else View.GONE)
             if (agentsEmptyLineVisible) {

@@ -18,6 +18,9 @@ import com.deletehorizon.homewidget.R
 import com.deletehorizon.homewidget.data.CalendarInfo
 import com.deletehorizon.homewidget.data.CalendarReadResult
 import com.deletehorizon.homewidget.data.DeviceCalendarReader
+import com.deletehorizon.homewidget.pure.DeviceEventRaw
+import com.deletehorizon.homewidget.pure.FetchStatus
+import com.deletehorizon.homewidget.pure.KST
 import com.deletehorizon.homewidget.pure.LayoutKind
 import com.deletehorizon.homewidget.pure.LayoutModel
 import com.deletehorizon.homewidget.pure.LayoutSpec
@@ -337,6 +340,140 @@ class WidgetRemoteViewsTest {
             fontScale = 1.3f, modelOverride = large,
         )
         assertNothingClippedOrOverlapping(view, "fill-large-font 360x700")
+    }
+
+    private fun measureAt(view: View, wDp: Int, hDp: Int) {
+        val dm = context.resources.displayMetrics
+        val wPx = (wDp * dm.density).toInt()
+        val hPx = (hDp * dm.density).toInt()
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, wPx, hPx)
+    }
+
+    private fun idByName(name: String): Int =
+        context.resources.getIdentifier(name, "id", context.packageName)
+
+    /**
+     * Compares the parts of a reapplied view that must match a freshly applied
+     * one: every schedule slot's visibility, texts, text colors and click
+     * presence, plus the schedule-empty line, weather detail line (and its
+     * shadow) and banner.
+     */
+    private fun assertSameStateAfterReapply(label: String, fresh: View, reapplied: View) {
+        for (i in 1..LayoutModel.MAX_SCHEDULE_SLOTS) {
+            val freshSlot = fresh.findViewById<View>(idByName("row_schedule_$i")) ?: continue
+            val reaSlot = reapplied.findViewById<View>(idByName("row_schedule_$i")) ?: continue
+            assertEquals("$label slot$i visibility", freshSlot.visibility, reaSlot.visibility)
+            assertEquals(
+                "$label slot$i click",
+                freshSlot.hasOnClickListeners(), reaSlot.hasOnClickListeners(),
+            )
+            if (freshSlot.visibility == View.VISIBLE) {
+                fun textView(root: View, name: String): TextView? =
+                    root.findViewById<View>(idByName(name)) as? TextView
+                // Compare each sub-view only while it is visible in the fresh
+                // view (gone sub-views may keep stale text invisibly).
+                for (name in listOf(
+                    "text_schedule_time_$i", "text_schedule_$i", "text_schedule_${i}_header",
+                )) {
+                    val freshSub = textView(fresh, name) ?: continue
+                    val reaSub = textView(reapplied, name) ?: continue
+                    assertEquals(
+                        "$label slot$i $name visibility",
+                        freshSub.visibility, reaSub.visibility,
+                    )
+                    if (freshSub.visibility == View.VISIBLE) {
+                        assertEquals(
+                            "$label slot$i $name text",
+                            freshSub.text.toString(), reaSub.text.toString(),
+                        )
+                        assertEquals(
+                            "$label slot$i $name color",
+                            freshSub.currentTextColor, reaSub.currentTextColor,
+                        )
+                    }
+                }
+            }
+        }
+        val freshEmpty = fresh.findViewById<TextView>(R.id.text_schedule_empty)
+        val reaEmpty = reapplied.findViewById<TextView>(R.id.text_schedule_empty)
+        assertEquals("$label empty visibility", freshEmpty.visibility, reaEmpty.visibility)
+        if (freshEmpty.visibility == View.VISIBLE) {
+            assertEquals("$label empty text", freshEmpty.text.toString(), reaEmpty.text.toString())
+        }
+        for (id in listOf(R.id.text_weather_detail, R.id.text_weather_detail_shadow)) {
+            assertEquals(
+                "$label detail id=$id visibility",
+                fresh.findViewById<View>(id).visibility,
+                reapplied.findViewById<View>(id).visibility,
+            )
+        }
+        val freshDetail = fresh.findViewById<TextView>(R.id.text_weather_detail)
+        if (freshDetail.visibility == View.VISIBLE) {
+            assertEquals(
+                "$label detail text",
+                freshDetail.text.toString(),
+                reapplied.findViewById<TextView>(R.id.text_weather_detail).text.toString(),
+            )
+        }
+        val freshBanner = fresh.findViewById<TextView>(R.id.text_banner)
+        val reaBanner = reapplied.findViewById<TextView>(R.id.text_banner)
+        assertEquals("$label banner visibility", freshBanner.visibility, reaBanner.visibility)
+        assertEquals(
+            "$label banner click",
+            freshBanner.hasOnClickListeners(), reaBanner.hasOnClickListeners(),
+        )
+        if (freshBanner.visibility == View.VISIBLE) {
+            assertEquals("$label banner text", freshBanner.text.toString(), reaBanner.text.toString())
+        }
+    }
+
+    @Test
+    fun reapplySameViewMatchesFreshApplyAcrossScheduleChanges() {
+        // Same layout (COVER at 360x500) throughout, as in launcher reapply.
+        val spec = LayoutModel.specForSize(360.0, 500.0)
+        val base = WidgetFixtures.filledModel(marginDp = 20)
+        val oneDayEvents = (0..10).map { i ->
+            val start = WidgetFixtures.TODAY.atTime(7, 0).plusMinutes(i * 45L)
+                .atZone(KST).toInstant()
+            DeviceEventRaw(
+                300L + i, "하루 일정 %02d".format(i + 1), start, start.plusSeconds(1800),
+                false, 7, null, 1, 1, null,
+            )
+        }
+        val model21 = base
+        val model11 = base.copy(deviceEvents = oneDayEvents)
+        val model2 = base.copy(deviceEvents = WidgetFixtures.manyEvents().take(2))
+        val model0 = base.copy(deviceEvents = emptyList())
+        val noDetailWeather = base.dashboard?.weather?.copy(
+            todayMinC = null, todayMaxC = null, pm10Grade = null, pm25Grade = null,
+        )
+        val modelNoDetail = base.copy(
+            dashboard = base.dashboard?.copy(weather = noDetailWeather),
+        )
+        val modelUnauthorized = base.copy(status = FetchStatus.UNAUTHORIZED)
+
+        val view = applySpec(spec, 360, 500, modelOverride = model21)
+        val steps = listOf(
+            "21->11 (overflow slot becomes a normal item)" to model11,
+            "11->2 (rows shrink)" to model2,
+            "2->0 (schedule empties)" to model0,
+            "0->21 (schedule returns)" to model21,
+            "21->no-detail (weather detail disappears)" to modelNoDetail,
+            "no-detail->21 (detail returns)" to model21,
+            "21->unauthorized (banner appears)" to modelUnauthorized,
+            "unauthorized->21 (banner disappears)" to model21,
+        )
+        for ((label, model) in steps) {
+            val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
+            rv.reapply(context, view)
+            measureAt(view, 360, 500)
+            val fresh = applySpec(spec, 360, 500, modelOverride = model)
+            assertSameStateAfterReapply(label, fresh, view)
+        }
     }
 
     @Test
@@ -817,21 +954,26 @@ class WidgetRemoteViewsTest {
         assertNotNull(view)
     }
 
-    @Test
-    fun responsiveRemoteViewsParcelSizeIsBounded() {
-        val rv = WidgetRenderer.responsiveRemoteViews(
-            context, WidgetFixtures.filledModel(marginDp = 20), widgetId = 3,
-        )
+    private fun parcelSize(rv: RemoteViews): Int {
         val parcel = android.os.Parcel.obtain()
-        try {
+        return try {
             rv.writeToParcel(parcel, 0)
-            val size = parcel.marshall().size
-            assertTrue("parcel size=$size", size > 0)
-            // Must stay well under the ~1MB Binder transaction limit.
-            assertTrue("parcel size=$size", size < 900_000)
+            parcel.marshall().size
         } finally {
             parcel.recycle()
         }
+    }
+
+    @Test
+    fun responsiveRemoteViewsParcelSizeIsBounded() {
+        // Fallback path: the 13 minimum-size entries.
+        val rv = WidgetRenderer.responsiveRemoteViews(
+            context, WidgetFixtures.filledModel(marginDp = 20), widgetId = 3,
+        )
+        val size = parcelSize(rv)
+        println("responsive parcel bytes (13 fallback entries): $size")
+        assertTrue("parcel size=$size", size > 0)
+        assertTrue("parcel size=$size", size < 500_000)
     }
 
     @Test
@@ -881,6 +1023,9 @@ class WidgetRemoteViewsTest {
             setOf(android.util.SizeF(360f, 840f), android.util.SizeF(750f, 700f)),
             idealSizes,
         )
+        val size = parcelSize(rv)
+        println("responsive parcel bytes (2 actual sizes): $size")
+        assertTrue("parcel size=$size", size > 0 && size < 500_000)
     }
 
     private fun extractPendingIntents(rv: RemoteViews): List<PendingIntent> {
