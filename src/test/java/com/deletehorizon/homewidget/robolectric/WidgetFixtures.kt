@@ -62,6 +62,62 @@ object WidgetFixtures {
         )
     }
 
+    /**
+     * Multi-day trip fixture: a finished and an ongoing item today, the next
+     * item today (place already inside its title), then items over the next
+     * three days — one with the place repeated in the title, one with a
+     * distinct dimmed place, and a final untimed day. Fictional data only.
+     */
+    fun tripModel(marginDp: Int = 20): RenderModel {
+        val base = model(marginDp = marginDp)
+        val itinerary = listOf(
+            ItineraryItem(
+                "trip1", "tt", "긴 여행", "호텔 로비 체크인", TODAY, LocalTime.of(15, 0),
+                "호텔 로비", "https://home-lab.example.com/trips/tt/itinerary/trip1",
+            ),
+            ItineraryItem(
+                "trip2", "tt", "긴 여행", "낙산사 산책", TODAY.plusDays(1), LocalTime.of(10, 0),
+                "낙산사", "https://home-lab.example.com/trips/tt/itinerary/trip2",
+            ),
+            ItineraryItem(
+                "trip3", "tt", "긴 여행", "해변 카페 휴식", TODAY.plusDays(1), LocalTime.of(14, 0),
+                "바다 앞 카페", "https://home-lab.example.com/trips/tt/itinerary/trip3",
+            ),
+            ItineraryItem(
+                "trip4", "tt", "긴 여행", "박물관 관람", TODAY.plusDays(2), LocalTime.of(11, 0),
+                "국립박물관", "https://home-lab.example.com/trips/tt/itinerary/trip4",
+            ),
+            ItineraryItem(
+                "trip5", "tt", "긴 여행", "자유 일정", TODAY.plusDays(3), null,
+                null, "https://home-lab.example.com/trips/tt/itinerary/trip5",
+            ),
+        )
+        val devices = listOf(
+            DeviceEventRaw(
+                150, "아침 운동",
+                kstInstant(TODAY, LocalTime.of(7, 0)),
+                kstInstant(TODAY, LocalTime.of(8, 0)),
+                false, 7, null, 1, 1, null,
+            ),
+            DeviceEventRaw(
+                151, "팀 회의",
+                kstInstant(TODAY, LocalTime.of(9, 0)),
+                kstInstant(TODAY, LocalTime.of(12, 0)),
+                false, 7, null, 1, 1, "회의실",
+            ),
+            DeviceEventRaw(
+                152, "병원 약속",
+                kstInstant(TODAY.plusDays(1), LocalTime.of(9, 0)),
+                kstInstant(TODAY.plusDays(1), LocalTime.of(10, 0)),
+                false, 7, null, 1, 1, null,
+            ),
+        )
+        return base.copy(
+            dashboard = base.dashboard?.copy(itinerary = itinerary),
+            deviceEvents = devices,
+        )
+    }
+
     fun model(
         placement: Placement = Placement.CENTER_EMPTY,
         marginDp: Int = 0,
