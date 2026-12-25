@@ -244,7 +244,7 @@ class WidgetRemoteViewsTest {
         // Grouped schedule fills the height: at 700dp every fixture item fits,
         // so there is no overflow line (previously capped at 3 items + 외 2개).
         assertTrue(texts.any { it.trim() == "오늘" })
-        assertTrue(texts.any { it.trim() == "내일" })
+        assertTrue(texts.any { it.trim().endsWith("· 내일") })
         assertTrue(texts.any { it.contains("진행 중") && it.contains("팀 회의") })
         assertTrue(texts.any { it.contains("호텔 체크인") })
         assertTrue(texts.any { it.trim() == "15:00" })
@@ -317,7 +317,7 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun scheduleFillRespectsAppColumnToggleAndLargeText() {
+    fun scheduleFillRespectsAppRowToggleAndLargeText() {
         seedFakeAppIcons()
         val base = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
         val withColumn = applySpec(
@@ -339,11 +339,14 @@ class WidgetRemoteViewsTest {
             View.GONE,
             withoutColumn.findViewById<View>(R.id.section_app_shortcuts).visibility,
         )
-        // The column sits beside the schedule: toggling it does not change the
-        // number of schedule rows that fit the same height.
-        assertEquals(
-            visibleScheduleTitles(withColumn).size,
-            visibleScheduleTitles(withoutColumn).size,
+        // The bottom row shares the single column with the schedule: when it
+        // shows, its 56dp is charged against the schedule height, so no more
+        // schedule rows fit than without it (and at this height, fewer items
+        // fit above the row instead of behind/under it).
+        assertTrue(
+            "withRow=${visibleScheduleTitles(withColumn).size} " +
+                "withoutRow=${visibleScheduleTitles(withoutColumn).size}",
+            visibleScheduleTitles(withColumn).size <= visibleScheduleTitles(withoutColumn).size,
         )
         // Large widget text setting + system font scale 1.3 must still fit.
         val large = base.copy(prefs = base.prefs.copy(textSize = TextSizeSetting.LARGE))
@@ -360,12 +363,13 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun appColumnIconCountsAndButtonSurvival() {
+    fun appRowIconCountsAndAllAppsSurvival() {
         seedFakeAppIcons()
         val model = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
         fun iconVis(view: View, i: Int): Int =
             view.findViewById<View>(idByName("app_shortcut_$i")).visibility
-        // 840dp: all six icons plus the button.
+        // 840dp: all six icons plus the all-apps icon, in one bottom row with
+        // equally shared cell widths.
         val tall = applySpec(
             LayoutModel.specForSize(360.0, 840.0), 360, 840, modelOverride = model,
         )
@@ -375,32 +379,49 @@ class WidgetRemoteViewsTest {
             "가짜 지도",
             tall.findViewById<android.widget.ImageView>(R.id.app_shortcut_1).contentDescription,
         )
-        // 300dp: height shrinks the icon count, the button remains last.
+        assertEquals(
+            "전체 앱",
+            tall.findViewById<android.widget.ImageView>(R.id.button_all_apps).contentDescription,
+        )
+        val cellWidths = (1..6).map { absRect(tall, tall.findViewById<View>(idByName("app_shortcut_$it"))).width() } +
+            absRect(tall, tall.findViewById<View>(R.id.button_all_apps)).width()
+        assertTrue("cell widths=$cellWidths", cellWidths.max() - cellWidths.min() <= 3)
+        val sectionRect = absRect(tall, tall.findViewById<View>(R.id.section_app_shortcuts))
+        assertTrue("section=$sectionRect h=${tall.height}", sectionRect.bottom <= tall.height)
+        assertEquals(48 * context.resources.displayMetrics.density, sectionRect.height().toFloat(), 2f)
+        // 300dp high: the pure plan still fits the row (fixed + row + 3 rows),
+        // all six icons plus all-apps fit the 360dp width.
         val short = applySpec(
             LayoutModel.specForSize(360.0, 300.0), 360, 300, modelOverride = model,
         )
-        assertEquals(View.VISIBLE, iconVis(short, 1))
-        assertEquals(View.GONE, iconVis(short, 6))
+        assertEquals(View.VISIBLE, iconVis(short, 6))
         assertEquals(View.VISIBLE, short.findViewById<View>(R.id.button_all_apps).visibility)
         assertNothingClippedOrOverlapping(short, "apps-short 360x300")
-        // Nothing selected: button only.
+        // Nothing selected: the all-apps cell alone, spanning the row width.
         val none = applySpec(
             LayoutModel.specForSize(360.0, 840.0), 360, 840,
             modelOverride = model.copy(prefs = model.prefs.copy(appShortcutComponents = emptyList())),
         )
         assertEquals(View.GONE, iconVis(none, 1))
         assertEquals(View.VISIBLE, none.findViewById<View>(R.id.button_all_apps).visibility)
-        // Unfolded: column at the right edge of the schedule column.
+        val noneRect = absRect(none, none.findViewById<View>(R.id.button_all_apps))
+        val noneSection = absRect(none, none.findViewById<View>(R.id.section_app_shortcuts))
+        assertEquals(noneSection.width(), noneRect.width())
+        // Unfolded: the row is at the bottom of the LEFT column.
         val unfolded = applySpec(
             LayoutModel.specForSize(750.0, 700.0), 750, 700,
             modelOverride = WidgetFixtures.withFakeShortcuts(
                 WidgetFixtures.filledModel(marginDp = 20),
             ),
         )
-        val buttonRect = absRect(unfolded, unfolded.findViewById<View>(R.id.button_all_apps))
+        val unfoldedSection = absRect(
+            unfolded, unfolded.findViewById<View>(R.id.section_app_shortcuts),
+        )
         assertTrue(
-            "unfolded button rect=$buttonRect width=${unfolded.width}",
-            buttonRect.left >= unfolded.width * 0.5 && buttonRect.right <= unfolded.width,
+            "unfolded section=$unfoldedSection width=${unfolded.width}",
+            unfoldedSection.right <= unfolded.width * 0.48 &&
+                unfoldedSection.bottom <= unfolded.height &&
+                unfoldedSection.bottom > unfolded.height * 0.9,
         )
         assertNothingClippedOrOverlapping(unfolded, "apps-unfolded 750x700")
     }
@@ -464,6 +485,24 @@ class WidgetRemoteViewsTest {
     private fun idByName(name: String): Int =
         context.resources.getIdentifier(name, "id", context.packageName)
 
+    /** "style:1:0:12" / "fg:<color>:5:9" per span, in span order. */
+    private fun spanSummary(text: CharSequence): List<String> {
+        if (text !is android.text.Spanned) return emptyList()
+        return text.getSpans(0, text.length, Any::class.java).map { span ->
+            val start = text.getSpanStart(span)
+            val end = text.getSpanEnd(span)
+            when (span) {
+                is android.text.style.StyleSpan -> "style:${span.style}:$start:$end"
+                is android.text.style.ForegroundColorSpan ->
+                    "fg:${span.foregroundColor}:$start:$end"
+                else -> "${span.javaClass.simpleName}:$start:$end"
+            }
+        }
+    }
+
+    private fun hasBoldSpan(text: CharSequence): Boolean =
+        spanSummary(text).any { it.startsWith("style:${android.graphics.Typeface.BOLD}") }
+
     /**
      * Compares the parts of a reapplied view that must match a freshly applied
      * one: every schedule slot's visibility, texts, text colors and click
@@ -479,6 +518,7 @@ class WidgetRemoteViewsTest {
                 "$label slot$i click",
                 freshSlot.hasOnClickListeners(), reaSlot.hasOnClickListeners(),
             )
+            assertEquals("$label slot$i paddingTop", freshSlot.paddingTop, reaSlot.paddingTop)
             if (freshSlot.visibility == View.VISIBLE) {
                 fun textView(root: View, name: String): TextView? =
                     root.findViewById<View>(idByName(name)) as? TextView
@@ -502,8 +542,41 @@ class WidgetRemoteViewsTest {
                             "$label slot$i $name color",
                             freshSub.currentTextColor, reaSub.currentTextColor,
                         )
+                        assertEquals(
+                            "$label slot$i $name textSize",
+                            freshSub.textSize, reaSub.textSize, 0.01f,
+                        )
+                        assertEquals(
+                            "$label slot$i $name spans",
+                            spanSummary(freshSub.text), spanSummary(reaSub.text),
+                        )
                     }
                 }
+            }
+        }
+        // Shadow title duplicates of visible slots must carry the same text,
+        // size and bold spans as the fresh render (and no colour span).
+        for (i in 1..LayoutModel.MAX_SCHEDULE_SLOTS) {
+            val freshSlotForShadow = fresh.findViewById<View>(idByName("row_schedule_$i")) ?: continue
+            if (freshSlotForShadow.visibility != View.VISIBLE) continue
+            val freshShadow = fresh.findViewById<View>(idByName("text_schedule_${i}_shadow"))
+                as? TextView ?: continue
+            val reaShadow = reapplied.findViewById<View>(idByName("text_schedule_${i}_shadow"))
+                as? TextView ?: continue
+            assertEquals(
+                "$label shadow$i visibility", freshShadow.visibility, reaShadow.visibility,
+            )
+            if (freshShadow.visibility == View.VISIBLE) {
+                assertEquals("$label shadow$i text", freshShadow.text.toString(), reaShadow.text.toString())
+                assertEquals("$label shadow$i textSize", freshShadow.textSize, reaShadow.textSize, 0.01f)
+                assertEquals(
+                    "$label shadow$i spans",
+                    spanSummary(freshShadow.text), spanSummary(reaShadow.text),
+                )
+                assertTrue(
+                    "$label shadow$i has colour span",
+                    spanSummary(reaShadow.text).none { it.startsWith("fg:") },
+                )
             }
         }
         val freshEmpty = fresh.findViewById<TextView>(R.id.text_schedule_empty)
@@ -570,6 +643,28 @@ class WidgetRemoteViewsTest {
             "$label all-apps click",
             freshAll.hasOnClickListeners(), reaAll.hasOnClickListeners(),
         )
+        if (freshAll.visibility == View.VISIBLE) {
+            assertEquals(
+                "$label all-apps description",
+                freshAll.contentDescription, reaAll.contentDescription,
+            )
+            val freshAllIcon = freshAll as? android.widget.ImageView
+            val reaAllIcon = reaAll as? android.widget.ImageView
+            assertEquals(
+                "$label all-apps drawable",
+                freshAllIcon?.drawable?.javaClass?.name,
+                reaAllIcon?.drawable?.javaClass?.name,
+            )
+        }
+        // Attribution size/colour follow the fresh render when visible.
+        val freshAttr = fresh.findViewById<TextView>(R.id.text_attribution)
+        val reaAttr = reapplied.findViewById<TextView>(R.id.text_attribution)
+        assertEquals("$label attribution visibility", freshAttr.visibility, reaAttr.visibility)
+        if (freshAttr.visibility == View.VISIBLE) {
+            assertEquals("$label attribution text", freshAttr.text.toString(), reaAttr.text.toString())
+            assertEquals("$label attribution color", freshAttr.currentTextColor, reaAttr.currentTextColor)
+            assertEquals("$label attribution size", freshAttr.textSize, reaAttr.textSize, 0.01f)
+        }
         // Refresh button follows the weather row.
         assertEquals(
             "$label refresh visibility",
@@ -640,10 +735,11 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun appColumnVisibleWhenScheduleOffAndPlacementBottom() {
+    fun appRowVisibleWhenScheduleOffAndPinnedBottomInEveryPlacement() {
         seedFakeAppIcons()
         val base = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
-        // Schedule display off: the column still shows, unclipped.
+        val density = context.resources.displayMetrics.density
+        // Schedule display off: the row still shows, unclipped.
         val noSchedule = base.copy(prefs = base.prefs.copy(showSchedule = false))
         val offView = applySpec(
             LayoutModel.specForSize(360.0, 840.0), 360, 840, modelOverride = noSchedule,
@@ -655,24 +751,203 @@ class WidgetRemoteViewsTest {
         )
         assertEquals(View.VISIBLE, offView.findViewById<View>(R.id.button_all_apps).visibility)
         assertNothingClippedOrOverlapping(offView, "apps-schedule-off 360x840")
-        // Bottom placement (single column and unfolded): column stays visible.
-        val bottom = base.copy(prefs = base.prefs.copy(placement = Placement.BOTTOM))
-        val bottomView = applySpec(
-            LayoutModel.specForSize(360.0, 500.0), 360, 500, modelOverride = bottom,
-        )
-        assertEquals(
-            View.VISIBLE,
-            bottomView.findViewById<View>(R.id.section_app_shortcuts).visibility,
-        )
-        assertNothingClippedOrOverlapping(bottomView, "apps-bottom 360x500")
+        // Every placement (single column and unfolded): the row stays pinned
+        // to the bottom edge, inside the root and clear of the schedule.
+        for (placement in Placement.values()) {
+            val placed = base.copy(prefs = base.prefs.copy(placement = placement))
+            val view = applySpec(
+                LayoutModel.specForSize(360.0, 500.0), 360, 500, modelOverride = placed,
+            )
+            assertEquals(
+                "$placement row visible",
+                View.VISIBLE,
+                view.findViewById<View>(R.id.section_app_shortcuts).visibility,
+            )
+            val rect = absRect(view, view.findViewById<View>(R.id.section_app_shortcuts))
+            assertTrue(
+                "$placement row rect=$rect h=${view.height}",
+                rect.bottom <= view.height && rect.bottom >= view.height - 21 * density,
+            )
+            assertNothingClippedOrOverlapping(view, "apps-$placement 360x500")
+        }
         val unfoldedBottom = applySpec(
-            LayoutModel.specForSize(750.0, 700.0), 750, 700, modelOverride = bottom,
+            LayoutModel.specForSize(750.0, 700.0), 750, 700,
+            modelOverride = base.copy(prefs = base.prefs.copy(placement = Placement.BOTTOM)),
         )
         assertEquals(
             View.VISIBLE,
             unfoldedBottom.findViewById<View>(R.id.section_app_shortcuts).visibility,
         )
         assertNothingClippedOrOverlapping(unfoldedBottom, "apps-bottom-unfolded 750x700")
+    }
+
+    @Test
+    fun reapplyTransitionsForPaddingSizesSpansAndAppRow() {
+        seedFakeAppIcons()
+        val spec = LayoutModel.specForSize(360.0, 500.0)
+        val base = WidgetFixtures.filledModel(marginDp = 20)
+        fun ev(id: Long, title: String, hour: Int, minute: Int, dayOffset: Long = 0): DeviceEventRaw {
+            val start = WidgetFixtures.TODAY.plusDays(dayOffset).atTime(hour, minute)
+                .atZone(KST).toInstant()
+            return DeviceEventRaw(
+                id, title, start, start.plusSeconds(3600), false, 7, null, 1, 1, null,
+            )
+        }
+        // A: slot3 is the next item (bold, +2sp); slot4 is tomorrow's header
+        // (8dp top gap). B: slot3 becomes a normal ongoing row and slot4 a
+        // normal item row — padding, size and bold must all reset on reapply.
+        val modelA = base.copy(
+            dashboard = base.dashboard?.copy(itinerary = emptyList()),
+            deviceEvents = listOf(
+                ev(500, "진행 회의", 9, 0),
+                ev(501, "다음 회의", 13, 0),
+                ev(502, "내일 회의", 9, 0, dayOffset = 1),
+            ),
+        )
+        val modelB = base.copy(
+            dashboard = base.dashboard?.copy(itinerary = emptyList()),
+            deviceEvents = listOf(
+                ev(500, "진행 회의", 9, 0),
+                ev(503, "두 번째 진행", 9, 30),
+                ev(501, "다음 회의", 13, 0),
+                ev(502, "내일 회의", 9, 0, dayOffset = 1),
+            ),
+        )
+        val modelB6 = WidgetFixtures.withFakeShortcuts(modelB)
+        val modelB2 = modelB6.copy(
+            prefs = modelB6.prefs.copy(
+                appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            ),
+        )
+        val modelBoff = modelB2.copy(
+            prefs = modelB2.prefs.copy(showAppShortcuts = false),
+        )
+        val view = applySpec(spec, 360, 500, modelOverride = modelA)
+        val steps = listOf(
+            "next->normal + header-gap->item (padding/size/bold reset)" to modelB,
+            "0-apps->6-apps (row fills)" to modelB6,
+            "6-apps->2-apps (cells shrink, all-apps stays last)" to modelB2,
+            "2-apps->toggle-off (row hidden)" to modelBoff,
+            "off->6-apps (row returns)" to modelB6,
+        )
+        for ((label, model) in steps) {
+            val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
+            rv.reapply(context, view)
+            measureAt(view, 360, 500)
+            val fresh = applySpec(spec, 360, 500, modelOverride = model)
+            assertSameStateAfterReapply(label, fresh, view)
+        }
+        // Explicit spot-checks on the final state (6 apps again).
+        assertEquals(
+            View.VISIBLE,
+            view.findViewById<View>(R.id.app_shortcut_3).visibility,
+        )
+        assertEquals(
+            View.VISIBLE,
+            view.findViewById<View>(R.id.app_shortcut_6).visibility,
+        )
+    }
+
+    @Test
+    fun nextItemHighlightSpansAndPlaceDimming() {
+        val view = applySpec(LayoutModel.specForSize(360.0, 700.0), 360, 700)
+        val dm = context.resources.displayMetrics
+        val scaled = dm.scaledDensity
+        // Slot 4 is the next item (호텔 체크인 15:00, place 서울 호텔).
+        val nextTitle = view.findViewById<TextView>(R.id.text_schedule_4)
+        assertEquals("호텔 체크인 · 약 5시간 뒤 · 서울 호텔", nextTitle.text.toString())
+        assertEquals(16f * scaled, nextTitle.textSize, 1f)
+        val placeStart = nextTitle.text.toString().indexOf(" · 서울 호텔")
+        assertTrue("placeStart=$placeStart", placeStart > 0)
+        assertTrue(
+            "next spans=${spanSummary(nextTitle.text)}",
+            spanSummary(nextTitle.text).contains(
+                "fg:${0xB3FFFFFF.toInt()}:$placeStart:${nextTitle.text.length}",
+            ),
+        )
+        assertTrue("next bold spans=${spanSummary(nextTitle.text)}", hasBoldSpan(nextTitle.text))
+        val nextTime = view.findViewById<TextView>(R.id.text_schedule_time_4)
+        assertEquals(16f * scaled, nextTime.textSize, 1f)
+        // Shadow duplicate: same text, size and bold, but no colour span.
+        val shadow = view.findViewById<TextView>(R.id.text_schedule_4_shadow)
+        assertEquals(nextTitle.text.toString(), shadow.text.toString())
+        assertEquals(nextTitle.textSize, shadow.textSize, 0.01f)
+        assertTrue("shadow bold=${spanSummary(shadow.text)}", hasBoldSpan(shadow.text))
+        assertTrue(
+            "shadow must have no colour span: ${spanSummary(shadow.text)}",
+            spanSummary(shadow.text).none { it.startsWith("fg:") },
+        )
+        // Normal ongoing row (slot 3): body size, place dimmed, no bold span.
+        val ongoingTitle = view.findViewById<TextView>(R.id.text_schedule_3)
+        assertEquals(14f * scaled, ongoingTitle.textSize, 1f)
+        assertTrue("ongoing spans=${spanSummary(ongoingTitle.text)}", !hasBoldSpan(ongoingTitle.text))
+        assertTrue(spanSummary(ongoingTitle.text).any { it.startsWith("fg:") })
+        // Finished row (slot 2) stays dim as a whole at body size.
+        val finishedTitle = view.findViewById<TextView>(R.id.text_schedule_2)
+        assertEquals(14f * scaled, finishedTitle.textSize, 1f)
+        assertEquals(0xB3FFFFFF.toInt(), finishedTitle.currentTextColor)
+        // Header gaps: first header none, tomorrow's header (slot 5) 8dp.
+        assertEquals(0, view.findViewById<View>(R.id.row_schedule_1).paddingTop)
+        assertEquals(
+            (8 * dm.density).toInt(),
+            view.findViewById<View>(R.id.row_schedule_5).paddingTop,
+        )
+        assertEquals(0, view.findViewById<View>(R.id.row_schedule_4).paddingTop)
+    }
+
+    @Test
+    fun attributionIsSmallDimAndStillTappable() {
+        val view = applySpec(LayoutModel.specForSize(360.0, 700.0), 360, 700)
+        val scaled = context.resources.displayMetrics.scaledDensity
+        val attr = view.findViewById<TextView>(R.id.text_attribution)
+        assertEquals(View.VISIBLE, attr.visibility)
+        assertEquals("Open-Meteo", attr.text.toString())
+        assertEquals(10f * scaled, attr.textSize, 1f)
+        assertEquals(0x99FFFFFF.toInt(), attr.currentTextColor)
+        assertTrue(attr.hasOnClickListeners())
+        val shadow = view.findViewById<TextView>(R.id.text_attribution_shadow)
+        assertEquals("Open-Meteo", shadow.text.toString())
+        assertEquals(attr.textSize, shadow.textSize, 0.01f)
+        assertEquals(0xE6000000.toInt(), shadow.currentTextColor)
+    }
+
+    @Test
+    fun appRowBottomInsideRootAndClearOfScheduleAtOwnerSizes() {
+        seedFakeAppIcons()
+        val model = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
+        for ((w, h) in listOf(360 to 500, 360 to 840, 750 to 700)) {
+            val view = applySpec(
+                LayoutModel.specForSize(w.toDouble(), h.toDouble()), w, h,
+                modelOverride = model,
+            )
+            assertNothingClippedOrOverlapping(view, "owner ${w}x${h}")
+            val section = view.findViewById<View>(R.id.section_app_shortcuts)
+            assertEquals("${w}x${h} section visible", View.VISIBLE, section.visibility)
+            val sectionRect = absRect(view, section)
+            assertTrue(
+                "${w}x${h} section=$sectionRect root=${view.width}x${view.height}",
+                sectionRect.left >= 0 && sectionRect.top >= 0 &&
+                    sectionRect.right <= view.width && sectionRect.bottom <= view.height,
+            )
+            val lastSlot = (1..LayoutModel.MAX_SCHEDULE_SLOTS)
+                .mapNotNull { i -> view.findViewById<View>(idByName("row_schedule_$i")) }
+                .lastOrNull { it.visibility == View.VISIBLE }
+            assertNotNull("${w}x${h} last schedule slot", lastSlot)
+            val slotRect = absRect(view, lastSlot!!)
+            val overlapX = minOf(slotRect.right, sectionRect.right) - maxOf(slotRect.left, sectionRect.left)
+            val overlapY = minOf(slotRect.bottom, sectionRect.bottom) - maxOf(slotRect.top, sectionRect.top)
+            assertTrue(
+                "${w}x${h} schedule overlaps app row: slot=$slotRect section=$sectionRect",
+                overlapX <= 0 || overlapY <= 0,
+            )
+            if (w < 600) {
+                // Single column: the row is below every schedule row.
+                assertTrue(
+                    "${w}x${h} slot bottom=${slotRect.bottom} section top=${sectionRect.top}",
+                    slotRect.bottom <= sectionRect.top,
+                )
+            }
+        }
     }
 
     @Test
@@ -935,12 +1210,14 @@ class WidgetRemoteViewsTest {
             clock.textSize >= 20f * density,
         )
         assertTrue(clock.textSize > scheduleTitle.textSize)
-        // The app column (button only when nothing is selected) sits at the
-        // far right edge of the schedule column.
+        // The bottom app row (all-apps cell only when nothing is selected)
+        // sits at the bottom of the LEFT column, not in the schedule column.
         val allAppsRect = absRect(view, view.findViewById<View>(R.id.button_all_apps))
         assertTrue(
-            "all-apps left=${allAppsRect.left} width=${view.width}",
-            allAppsRect.left >= view.width * 0.54 && allAppsRect.right <= view.width,
+            "all-apps rect=$allAppsRect width=${view.width}",
+            allAppsRect.right <= view.width * 0.48 &&
+                allAppsRect.bottom <= view.height &&
+                allAppsRect.bottom > view.height * 0.9,
         )
         assertTrue("schedule left=${scheduleRect.left} width=${view.width}", scheduleRect.left >= view.width * 0.54)
         // Outer-edge alignment (TextView resolves START/END to LEFT/RIGHT).
@@ -1187,7 +1464,7 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun nextItemTitleUsesUniformScheduleTextSize() {
+    fun nextItemTitleIsTwoSpLargerThanOtherScheduleTitles() {
         val view = applySpec(LayoutModel.specForSize(300.0, 650.0), 360, 700)
         val titles = allViews(view).filterIsInstance<TextView>()
             .filter { it.visibility == View.VISIBLE && !isShadowDuplicate(it) }
@@ -1195,7 +1472,8 @@ class WidgetRemoteViewsTest {
             titles.first { it.text.toString().contains(fragment) }.textSize
         val nextSize = titleSize("호텔 체크인")
         val otherSize = titleSize("병원 약속")
-        assertEquals(nextSize, otherSize, 0.01f)
+        val scaled = context.resources.displayMetrics.scaledDensity
+        assertEquals(otherSize + 2f * scaled, nextSize, 1f)
     }
 
     @Test

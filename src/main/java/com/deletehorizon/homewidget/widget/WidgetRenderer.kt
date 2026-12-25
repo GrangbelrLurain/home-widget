@@ -3,6 +3,11 @@ package com.deletehorizon.homewidget.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.Gravity
@@ -171,6 +176,31 @@ object WidgetRenderer {
             val sh = shadowId(id)
             if (sh != 0) rv.setViewVisibility(sh, vis)
         }
+        // Title text with spans: the next item's title is bold, and the
+        // " · place" part is dimmer on the main view only. The shadow
+        // duplicate gets the same text and bold spans but no colour span.
+        // A fresh CharSequence is set on every render, so spans (and their
+        // absence on normal rows) are fully determined each time.
+        fun spannedTitle(
+            parts: Format.ScheduleTitleParts,
+            bold: Boolean,
+            dimPlace: Boolean,
+        ): CharSequence {
+            val text = SpannableString(parts.text)
+            if (bold) {
+                text.setSpan(
+                    StyleSpan(Typeface.BOLD), 0, text.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+            if (dimPlace && parts.placeStart in 0 until text.length) {
+                text.setSpan(
+                    ForegroundColorSpan(0xB3FFFFFF.toInt()), parts.placeStart, text.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+            return text
+        }
         val density = context.resources.displayMetrics.density
         // The outer margin is about 20dp where the entry height allows it.
         val marginPx = (LayoutModel.effectiveMarginDp(spec.heightDp, prefs.marginDp) * density).toInt()
@@ -182,8 +212,10 @@ object WidgetRenderer {
         rv.setViewVisibility(R.id.spacer_mid, if (prefs.placement == Placement.CENTER_EMPTY) View.VISIBLE else View.GONE)
         rv.setViewVisibility(R.id.spacer_bottom, if (prefs.placement == Placement.TOP) View.VISIBLE else View.GONE)
 
-        // Unfolded two-column spacers: left column carries date/weather;
-        // right column carries the schedule (with the app column beside it).
+        // Unfolded two-column spacers: left column carries date/weather with
+        // the bottom app row as its last child; right column carries only
+        // the schedule. The app row stays pinned to the bottom edge in every
+        // placement (the spacers above it absorb the placement shift).
         if (kind == LayoutKind.UNFOLDED) {
             val leftBlockAtBottom = prefs.placement == Placement.BOTTOM
             val scheduleAtBottom = prefs.placement == Placement.BOTTOM
@@ -208,24 +240,8 @@ object WidgetRenderer {
             weather != null && spec.showWeatherDetail && weatherDetailText != null
         val weatherRowVisible = prefs.showDateWeather && !hideWeatherRow
         val annotatedAll = mergedAnnotated(model)
-        val scheduleBudget = LayoutModel.scheduleRowBudget(
-            ScheduleSpaceInput(
-                kind = kind,
-                widthDp = spec.widthDp,
-                heightDp = spec.heightDp,
-                fontScale = fontScale,
-                textSize = prefs.textSize,
-                marginDp = prefs.marginDp,
-                showSchedule = prefs.showSchedule,
-                showDateWeather = prefs.showDateWeather,
-                bannerVisible = !bannerText.isNullOrBlank(),
-                weatherRowVisible = weatherRowVisible,
-                weatherDetailVisible = weatherDetailVisible,
-            ),
-        )
-        val scheduleRows = ScheduleLogic.displayRowsWithin(annotatedAll, today, scheduleBudget)
         val appPlan = LayoutModel.appShortcutsPlan(
-            LayoutModel.AppColumnInput(
+            LayoutModel.AppRowInput(
                 kind = kind,
                 widthDp = spec.widthDp,
                 heightDp = spec.heightDp,
@@ -233,12 +249,34 @@ object WidgetRenderer {
                 textSize = prefs.textSize,
                 marginDp = prefs.marginDp,
                 enabled = prefs.showAppShortcuts,
+                showSchedule = prefs.showSchedule,
                 showDateWeather = prefs.showDateWeather,
                 bannerVisible = !bannerText.isNullOrBlank(),
                 weatherRowVisible = weatherRowVisible,
                 weatherDetailVisible = weatherDetailVisible,
                 selectedCount = prefs.appShortcutComponents.size,
             ),
+        )
+        val scheduleSpace = ScheduleSpaceInput(
+            kind = kind,
+            widthDp = spec.widthDp,
+            heightDp = spec.heightDp,
+            fontScale = fontScale,
+            textSize = prefs.textSize,
+            marginDp = prefs.marginDp,
+            showSchedule = prefs.showSchedule,
+            showDateWeather = prefs.showDateWeather,
+            bannerVisible = !bannerText.isNullOrBlank(),
+            weatherRowVisible = weatherRowVisible,
+            weatherDetailVisible = weatherDetailVisible,
+            // Single-column layouts charge the bottom row against the
+            // schedule height; unfolded charges nothing (separate column).
+            appRowVisible = appPlan.visible,
+        )
+        val scheduleAvailableDp = LayoutModel.scheduleAvailableHeightDp(scheduleSpace)
+        val scheduleHeights = LayoutModel.scheduleRowHeights(scheduleSpace)
+        val scheduleRows = ScheduleLogic.displayRowsWithinHeight(
+            annotatedAll, today, scheduleAvailableDp, scheduleHeights,
         )
 
         val prefGravity = if (prefs.alignment == TextAlignmentSetting.RIGHT) Gravity.END else Gravity.START
@@ -267,7 +305,12 @@ object WidgetRenderer {
         setSize(R.id.text_weather_main, bodySp * scale)
         setSize(R.id.text_weather_detail, bodySp * scale)
         setSize(R.id.text_banner, 13.5f * scale)
-        setSize(R.id.text_attribution, 13f * scale)
+        // Licence attribution: small and dim, but still visible and tappable.
+        // setSize here also updates its shadow duplicate. The colour is set
+        // unconditionally so a reapplied view never keeps a stale colour
+        // when the weather row (and attribution) is hidden.
+        setSize(R.id.text_attribution, 10f * scale)
+        rv.setTextColor(R.id.text_attribution, 0x99FFFFFF.toInt())
 
         val codeBase = 10_000 + widgetId * 100
 
@@ -361,7 +404,11 @@ object WidgetRenderer {
 
         // ---- Schedule (grouped by day, filling the height left) ----
         // Unused slots stay at their XML default (gone); only shown rows get actions.
-        val showSchedule = prefs.showSchedule && scheduleBudget > 0
+        // The section shows when rows fit; with no items at all it shows the
+        // empty line, provided that one line fits the available height.
+        val showSchedule = prefs.showSchedule &&
+            (scheduleRows.isNotEmpty() ||
+                (annotatedAll.isEmpty() && scheduleAvailableDp >= scheduleHeights.itemDp))
         rv.setViewVisibility(R.id.section_schedule, if (showSchedule) View.VISIBLE else View.GONE)
         if (showSchedule) {
             val rows = scheduleRows
@@ -372,6 +419,15 @@ object WidgetRenderer {
                 val titleId = scheduleTitleId(i) ?: continue
                 val headerId = scheduleHeaderId(i) ?: continue
                 val row = rows.getOrNull(i - 1) ?: continue
+                // Day separation: every header except the first row gets an
+                // 8dp gap above it; every other used slot resets padding to
+                // 0 explicitly (reapply onto a slot that showed a header).
+                val gapPx = if (row is ScheduleLogic.DisplayRow.DayHeader && i > 1) {
+                    (LayoutModel.HEADER_GAP_DP * density).toInt()
+                } else {
+                    0
+                }
+                rv.setViewPadding(containerId, 0, gapPx, 0, 0)
                 rv.setViewVisibility(containerId, View.VISIBLE)
                 when (row) {
                     is ScheduleLogic.DisplayRow.DayHeader -> {
@@ -387,14 +443,22 @@ object WidgetRenderer {
                     }
                     is ScheduleLogic.DisplayRow.Item -> {
                         val a = row.annotated
+                        // The next item is 2sp larger (time and title) with a
+                        // bold title; normal rows reset to the body size and
+                        // plain (unspanned-bold) text explicitly.
+                        val rowSp = (bodySp + if (a.next) 2f else 0f) * scale
                         rv.setViewVisibility(timeWrapId, View.VISIBLE)
                         setVis(headerId, View.GONE)
                         setVis(timeId, View.VISIBLE)
                         setText(timeId, Format.scheduleTimeLabel(a.item))
-                        setSize(timeId, bodySp * scale)
+                        setSize(timeId, rowSp)
                         setVis(titleId, View.VISIBLE)
-                        setText(titleId, Format.scheduleTitleText(a))
-                        setSize(titleId, bodySp * scale)
+                        val parts = Format.scheduleTitleParts(a, model.now)
+                        rv.setTextViewText(titleId, spannedTitle(parts, bold = a.next, dimPlace = true))
+                        shadowId(titleId).takeIf { it != 0 }?.let { sh ->
+                            rv.setTextViewText(sh, spannedTitle(parts, bold = a.next, dimPlace = false))
+                        }
+                        setSize(titleId, rowSp)
                         if (a.finished) {
                             rv.setTextColor(timeId, 0xB3FFFFFF.toInt())
                             rv.setTextColor(titleId, 0xB3FFFFFF.toInt())
@@ -461,14 +525,17 @@ object WidgetRenderer {
         // container GONE + click clear are sent for unused slots.
         for (i in (scheduleRows.size + 1)..LayoutModel.MAX_SCHEDULE_SLOTS) {
             val containerId = scheduleSlotId(i) ?: continue
+            rv.setViewPadding(containerId, 0, 0, 0, 0)
             rv.setViewVisibility(containerId, View.GONE)
             rv.setOnClickPendingIntent(containerId, null)
         }
 
-        // ---- App shortcut column (right edge, beside the schedule) ----
+        // ---- Bottom app row (last child, pinned to the bottom edge) ----
         // Every slot is set explicitly each render (bitmap, description,
         // visibility, click): the launcher reapplies onto the same views, so
-        // leftovers from a previous selection/order must not survive.
+        // leftovers from a previous selection/order must not survive. Hidden
+        // slots are GONE, so the visible cells share the row width evenly;
+        // the all-apps icon is always the last cell.
         rv.setViewVisibility(
             R.id.section_app_shortcuts,
             if (appPlan.visible) View.VISIBLE else View.GONE,
@@ -500,7 +567,11 @@ object WidgetRenderer {
                 rv.setOnClickPendingIntent(viewId, null)
             }
             rv.setViewVisibility(R.id.button_all_apps, View.VISIBLE)
-            setSize(R.id.button_all_apps, 11f * scale)
+            rv.setImageViewResource(R.id.button_all_apps, R.drawable.ic_all_apps)
+            rv.setContentDescription(
+                R.id.button_all_apps,
+                context.getString(R.string.all_apps_label),
+            )
             rv.setOnClickPendingIntent(
                 R.id.button_all_apps,
                 WidgetIntents.activityOrNull(

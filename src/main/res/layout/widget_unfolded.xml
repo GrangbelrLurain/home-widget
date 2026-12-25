@@ -202,6 +202,80 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1" />
+
+            <LinearLayout
+                android:id="@+id/section_app_shortcuts"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/app_shortcut_1"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:padding="4dp"
+                    android:contentDescription="@string/app_shortcut_desc"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/app_shortcut_2"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:padding="4dp"
+                    android:contentDescription="@string/app_shortcut_desc"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/app_shortcut_3"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:padding="4dp"
+                    android:contentDescription="@string/app_shortcut_desc"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/app_shortcut_4"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:padding="4dp"
+                    android:contentDescription="@string/app_shortcut_desc"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/app_shortcut_5"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:padding="4dp"
+                    android:contentDescription="@string/app_shortcut_desc"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/app_shortcut_6"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:padding="4dp"
+                    android:contentDescription="@string/app_shortcut_desc"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/button_all_apps"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:padding="4dp"
+                    android:contentDescription="@string/all_apps_label"
+                    android:src="@drawable/ic_all_apps"
+                    android:visibility="gone" />
+
+            </LinearLayout>
     </LinearLayout>
 
     <TextView
@@ -224,17 +298,10 @@
                 android:layout_weight="1" />
 
             <LinearLayout
-                android:id="@+id/row_content"
+                android:id="@+id/section_schedule"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                android:id="@+id/section_schedule"
-                android:layout_width="0dp"
-                    android:layout_weight="1"
-                android:layout_height="wrap_content"
                 android:orientation="vertical">
 
                 <LinearLayout
@@ -4279,76 +4346,6 @@
                         android:ellipsize="end"
                         android:maxLines="1" />
                 </FrameLayout>
-            </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/section_app_shortcuts"
-                    android:layout_width="48dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                        <ImageView
-                            android:id="@+id/app_shortcut_1"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:padding="4dp"
-                            android:contentDescription="@string/app_shortcut_desc"
-                            android:visibility="gone" />
-
-                        <ImageView
-                            android:id="@+id/app_shortcut_2"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:padding="4dp"
-                            android:contentDescription="@string/app_shortcut_desc"
-                            android:visibility="gone" />
-
-                        <ImageView
-                            android:id="@+id/app_shortcut_3"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:padding="4dp"
-                            android:contentDescription="@string/app_shortcut_desc"
-                            android:visibility="gone" />
-
-                        <ImageView
-                            android:id="@+id/app_shortcut_4"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:padding="4dp"
-                            android:contentDescription="@string/app_shortcut_desc"
-                            android:visibility="gone" />
-
-                        <ImageView
-                            android:id="@+id/app_shortcut_5"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:padding="4dp"
-                            android:contentDescription="@string/app_shortcut_desc"
-                            android:visibility="gone" />
-
-                        <ImageView
-                            android:id="@+id/app_shortcut_6"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:padding="4dp"
-                            android:contentDescription="@string/app_shortcut_desc"
-                            android:visibility="gone" />
-
-                        <TextView
-                            android:id="@+id/button_all_apps"
-                            style="@style/WidgetSmall"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:ellipsize="end"
-                            android:gravity="center"
-                            android:maxLines="2"
-                            android:text="@string/all_apps_label"
-                            android:visibility="gone" />
-
-                </LinearLayout>
             </LinearLayout>
 
             <TextView
