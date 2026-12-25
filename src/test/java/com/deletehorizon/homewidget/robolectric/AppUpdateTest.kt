@@ -191,9 +191,9 @@ class AppUpdateTest {
     @Test
     fun myPackageReplacedSchedulesDailyCheckAndClearsStaleState() {
         val store = UpdateStateStore(context)
-        // Known release equals the installed version (1.2.0): stale.
-        store.saveAvailable(candidate("1.2.0"), 123L)
-        assertEquals("1.2.0", store.availableVersion)
+        // Known release equals the installed version (1.3.0): stale.
+        store.saveAvailable(candidate("1.3.0"), 123L)
+        assertEquals("1.3.0", store.availableVersion)
 
         BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
 
@@ -206,7 +206,7 @@ class AppUpdateTest {
     @Test
     fun myPackageReplacedClearsInstallTracesLeftoverAndNotification() {
         val store = UpdateStateStore(context)
-        store.saveAvailable(candidate("1.2.0"), 123L)
+        store.saveAvailable(candidate("1.3.0"), 123L)
         store.installMessage = "설치 확인을 기다리는 중입니다."
         store.pendingSessionId = 77
         store.pendingConfirmAvailable = true
@@ -291,7 +291,7 @@ class AppUpdateTest {
         UpdateStateStore(context).saveAvailable(candidate("9.9.9"), 100L)
         val activity = launch()
         assertEquals(
-            "현재 버전: 1.2.0",
+            "현재 버전: 1.3.0",
             activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
         )
         assertEquals(
@@ -307,7 +307,7 @@ class AppUpdateTest {
 
     @Test
     fun settingsHidesUpdateButtonAndClearsStaleKnownVersion() {
-        UpdateStateStore(context).saveAvailable(candidate("1.2.0"), 100L)
+        UpdateStateStore(context).saveAvailable(candidate("1.3.0"), 100L)
         val activity = launch()
         assertEquals(
             View.GONE,
@@ -449,7 +449,7 @@ class AppUpdateTest {
         assertTrue(switchAfter === switch)
         assertFalse(switchAfter.isChecked)
         assertEquals(
-            "현재 버전: 1.2.0",
+            "현재 버전: 1.3.0",
             activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
         )
         assertTrue(
