@@ -13,6 +13,8 @@ import com.deletehorizon.homewidget.pure.DeviceEventRaw
 import com.deletehorizon.homewidget.pure.FetchStatus
 import com.deletehorizon.homewidget.pure.ItineraryItem
 import com.deletehorizon.homewidget.pure.LayoutModel
+import com.deletehorizon.homewidget.pure.MapLinks
+import com.deletehorizon.homewidget.pure.MapSearchEntry
 import com.deletehorizon.homewidget.pure.PmGrade
 import com.deletehorizon.homewidget.R
 import com.deletehorizon.homewidget.data.AppIcons
@@ -366,6 +368,44 @@ class WidgetScreenshotTest {
         val annotated = detailCoordsAnnotated()
         renderDetailScreenshot(
             "event_detail_dark.png", annotated[0].item, annotated, regular, bold,
+        )
+    }
+
+    /**
+     * Detail sheet with two server search keywords (fictional entries
+     * only): each keyword gets one row with its per-kind buttons.
+     */
+    @Test
+    fun renderEventDetailMapSearchesScreenshot() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val (regular, bold) = screenshotFonts()
+        fun naver(keyword: String) = MapSearchEntry(
+            "NAVER_MAP", "네이버 지도", keyword,
+            "https://map.naver.com/p/search/${MapLinks.encode(keyword)}",
+            "nmap://search?query=${MapLinks.encode(keyword)}&appname=com.deletehorizon.homewidget",
+        )
+        fun google(keyword: String) = MapSearchEntry(
+            "GOOGLE_MAP", "구글 지도", keyword,
+            "https://www.google.com/maps/search/?api=1&query=${MapLinks.encode(keyword)}",
+            null,
+        )
+        val keywords = listOf("가상의 산길 공원", "가상의 바닷가 카페")
+        val walk = ItineraryItem(
+            "s3", "tt", "겨울 여행", "가상의 산책", WidgetFixtures.TODAY.plusDays(1),
+            LocalTime.of(10, 0), "가상의 산길 공원",
+            "https://home-lab.example.com/trips/tt/itinerary/s3",
+            mapSearches = keywords.flatMap { listOf(naver(it), google(it)) },
+        )
+        val annotated = ScheduleLogic.annotate(
+            ScheduleLogic.merge(listOf(walk), emptyList(), today = WidgetFixtures.TODAY),
+            WidgetFixtures.NOW,
+        )
+        renderDetailScreenshot(
+            "event_detail_map_searches.png", annotated[0].item, annotated, regular, bold,
         )
     }
 

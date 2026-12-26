@@ -20,6 +20,20 @@ data class WeatherInfo(
     val observedAt: Instant? = null,
 )
 
+/**
+ * One server-supplied map search action (see the mapSearches contract):
+ * the widget opens [appHref] first and falls back to [href]; it never
+ * builds a search URL from [keyword] itself. [type] is kept verbatim so
+ * kinds the server adds later still display without an app update.
+ */
+data class MapSearchEntry(
+    val type: String,
+    val label: String,
+    val keyword: String,
+    val href: String,
+    val appHref: String? = null,
+)
+
 data class ItineraryItem(
     val id: String,
     val tripId: String,
@@ -36,6 +50,12 @@ data class ItineraryItem(
     val lng: Double? = null,
     /** Saved map link (Naver/Google) from newer servers; null on old servers. */
     val mapUrl: String? = null,
+    /**
+     * Server map searches; null when the field is absent (old server, old
+     * cache, device-calendar item), an empty list when the server sent
+     * `[]` (searches explicitly turned off for this item).
+     */
+    val mapSearches: List<MapSearchEntry>? = null,
 )
 
 data class Dashboard(
@@ -86,6 +106,8 @@ data class UnifiedScheduleItem(
     val lat: Double? = null,
     val lng: Double? = null,
     val mapUrl: String? = null,
+    /** Same distinction as [ItineraryItem.mapSearches]: null = absent, [] = off. */
+    val mapSearches: List<MapSearchEntry>? = null,
 )
 
 enum class Placement { CENTER_EMPTY, TOP, BOTTOM }

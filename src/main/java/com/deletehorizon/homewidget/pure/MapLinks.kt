@@ -253,4 +253,91 @@ object MapLinks {
             googleRoute = googleRoute,
         )
     }
+
+    // ---- Server-supplied map searches (mapSearches) ----
+    //
+    // The widget never builds a search URL for these entries: it opens
+    // the server-provided appHref first and the href when there is no
+    // appHref or no app can open it. Only https and nmap may be opened,
+    // checked again at open time (entries can also be hand-built).
+
+    /** True for a usable https web link (host required, no userinfo trickery). */
+    fun isHttpsMapSearchHref(url: String?): Boolean {
+        val t = url?.trim().orEmpty()
+        if (t.isEmpty()) return false
+        val uri = try {
+            URI(t)
+        } catch (_: Exception) {
+            return false
+        }
+        return uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() && uri.rawUserInfo == null
+    }
+
+    /** True when [url] may be opened for a map search: https or nmap only. */
+    fun isAllowedMapSearchOpenUrl(url: String?): Boolean {
+        val t = url?.trim().orEmpty()
+        if (t.isEmpty()) return false
+        val uri = try {
+            URI(t)
+        } catch (_: Exception) {
+            return false
+        }
+        return when (uri.scheme?.lowercase()) {
+            "https" -> !uri.host.isNullOrBlank() && uri.rawUserInfo == null
+            "nmap" -> t.substringAfter(':').isNotBlank()
+            else -> false
+        }
+    }
+
+    /**
+     * Ordered open candidates for [entry]: appHref first, then href, each
+     * trimmed and kept only when its scheme is allowed at open time.
+     */
+    fun mapSearchOpenTargets(entry: MapSearchEntry): List<String> =
+        listOfNotNull(entry.appHref?.trim(), entry.href.trim())
+            .filter { isAllowedMapSearchOpenUrl(it) }
+
+    /**
+     * First open target [canOpen] accepts, or null when no app can open
+     * any allowed target (the caller then shows its unavailable notice).
+     */
+    fun selectMapSearchUrl(entry: MapSearchEntry, canOpen: (String) -> Boolean): String? =
+        mapSearchOpenTargets(entry).firstOrNull { canOpen(it) }
+
+    /** Button text: the label without a trailing " 지도" («네이버 지도» -> «네이버»). */
+    fun mapSearchButtonLabel(label: String): String {
+        val t = label.trim()
+        val stripped = if (t.endsWith(" 지도")) t.removeSuffix(" 지도") else t
+        return stripped.trim().ifEmpty { t }
+    }
+
+    /** Accessibility text for a search button: «<label>에서 <keyword> 검색». */
+    fun mapSearchContentDescription(entry: MapSearchEntry): String =
+        "${entry.label.trim()}에서 ${entry.keyword.trim()} 검색"
+
+    /** Entries grouped by keyword, in first-appearance order, entries in server order. */
+    fun groupMapSearchesByKeyword(
+        entries: List<MapSearchEntry>,
+    ): List<Pair<String, List<MapSearchEntry>>> {
+        val groups = LinkedHashMap<String, MutableList<MapSearchEntry>>()
+        for (entry in entries) {
+            groups.getOrPut(entry.keyword) { mutableListOf() } += entry
+        }
+        return groups.entries.map { (keyword, group) -> keyword to group.toList() }
+    }
+
+    /** True when valid coordinates or a trusted stored map link exist. */
+    fun hasCoordinatesOrStoredMapLink(item: UnifiedScheduleItem): Boolean =
+        providerOf(item.mapUrl) != null || isValidCoordinates(item.lat, item.lng)
+
+    /**
+     * Whether the plan's own map buttons stay visible. With coordinates
+     * or a stored link they always do; without them they are the
+     * name-search buttons, which the server's mapSearches replace when
+     * present (non-empty or explicitly empty) and keep only when the
+     * field is absent (null: old server/cache, device-calendar items).
+     */
+    fun shouldShowPlanMapButtons(item: UnifiedScheduleItem): Boolean =
+        hasCoordinatesOrStoredMapLink(item) || item.mapSearches == null
 }

@@ -82,6 +82,7 @@ object ScheduleLogic {
             lat = pairLat,
             lng = pairLng,
             mapUrl = item.mapUrl,
+            mapSearches = item.mapSearches,
         )
     }
 

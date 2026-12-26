@@ -80,9 +80,44 @@ object DashboardParser {
                 lat = lat,
                 lng = lng,
                 mapUrl = o.optStringOrNull("mapUrl"),
+                mapSearches = parseMapSearches(o),
             )
         }
         return out
+    }
+
+    /**
+     * Server map searches for one item. Absent, null, or non-array values
+     * stay null (old server/cache); an array — even `[]`, or one whose
+     * entries all fail validation — stays a list so "searches off" is
+     * distinct from "field absent". Only invalid entries are dropped:
+     * blank or over-60-char keyword, blank label, or non-https href.
+     * An appHref that is not https/nmap becomes null; unknown types are
+     * kept. At most 10 entries survive.
+     */
+    private fun parseMapSearches(o: JSONObject): List<MapSearchEntry>? {
+        if (!o.has("mapSearches") || o.isNull("mapSearches")) return null
+        val arr = o.optJSONArray("mapSearches") ?: return null
+        val out = mutableListOf<MapSearchEntry>()
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            val keyword = e.optStringOrNull("keyword")?.trim() ?: continue
+            if (keyword.isEmpty() || keyword.length > 60) continue
+            val label = e.optStringOrNull("label")?.trim() ?: continue
+            if (label.isEmpty()) continue
+            val href = e.optStringOrNull("href")?.trim() ?: continue
+            if (!MapLinks.isHttpsMapSearchHref(href)) continue
+            val appHref = e.optStringOrNull("appHref")?.trim()
+                ?.takeIf { MapLinks.isAllowedMapSearchOpenUrl(it) }
+            out += MapSearchEntry(
+                type = e.optStringOrNull("type")?.trim().orEmpty(),
+                label = label,
+                keyword = keyword,
+                href = href,
+                appHref = appHref,
+            )
+        }
+        return out.take(10)
     }
 
     private fun parseTime(s: String): LocalTime? {

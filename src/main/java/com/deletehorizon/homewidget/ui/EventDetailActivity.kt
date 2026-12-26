@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -19,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import android.view.GestureDetector
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -29,8 +31,10 @@ import com.deletehorizon.homewidget.data.DeviceCalendarReader
 import com.deletehorizon.homewidget.pure.Format
 import com.deletehorizon.homewidget.pure.MapAction
 import com.deletehorizon.homewidget.pure.MapLinks
+import com.deletehorizon.homewidget.pure.MapSearchEntry
 import com.deletehorizon.homewidget.pure.ScheduleLogic
 import com.deletehorizon.homewidget.pure.ScheduleSource
+import com.deletehorizon.homewidget.pure.UnifiedScheduleItem
 import com.deletehorizon.homewidget.pure.UrlPolicy
 import com.deletehorizon.homewidget.pure.todayInKst
 import com.deletehorizon.homewidget.widget.WidgetRenderer
@@ -74,6 +78,8 @@ class EventDetailActivity : AppCompatActivity() {
     private lateinit var routeRow: View
     private lateinit var naverRouteButton: Button
     private lateinit var googleRouteButton: Button
+    private lateinit var mapSearchRow: View
+    private lateinit var mapSearchContainer: LinearLayout
     private lateinit var openExternalButton: Button
     private lateinit var listView: ListView
     private lateinit var listEmptyText: TextView
@@ -398,6 +404,8 @@ class EventDetailActivity : AppCompatActivity() {
         routeRow = findViewById(R.id.row_route_buttons)
         naverRouteButton = findViewById(R.id.button_naver_route)
         googleRouteButton = findViewById(R.id.button_google_route)
+        mapSearchRow = findViewById(R.id.row_map_searches)
+        mapSearchContainer = findViewById(R.id.container_map_searches)
         openExternalButton = findViewById(R.id.button_open_external)
         listView = findViewById(R.id.list_schedule)
         listEmptyText = findViewById<TextView>(R.id.text_schedule_list_empty)
@@ -510,18 +518,26 @@ class EventDetailActivity : AppCompatActivity() {
         if (showAddress) addressText.text = address
 
         val plan = MapLinks.plan(item)
-        naverMapAction = plan.naverMap
-        googleMapAction = plan.googleMap
+        // With coordinates or a stored link the plan buttons stay exactly
+        // as they are. Without them the plan buttons are the name-search
+        // buttons: a present mapSearches list (entries or an explicit
+        // []) replaces them, while an absent field (null) keeps them.
+        val showPlanMapButtons = MapLinks.shouldShowPlanMapButtons(item)
+        val shownNaverMap = if (showPlanMapButtons) plan.naverMap else null
+        val shownGoogleMap = if (showPlanMapButtons) plan.googleMap else null
+        naverMapAction = shownNaverMap
+        googleMapAction = shownGoogleMap
         naverRouteAction = plan.naverRoute
         googleRouteAction = plan.googleRoute
-        bindMapButton(naverMapButton, plan.naverMap)
-        bindMapButton(googleMapButton, plan.googleMap)
+        bindMapButton(naverMapButton, shownNaverMap)
+        bindMapButton(googleMapButton, shownGoogleMap)
         bindMapButton(naverRouteButton, plan.naverRoute)
         bindMapButton(googleRouteButton, plan.googleRoute)
         mapRow.visibility =
-            if (plan.naverMap != null || plan.googleMap != null) View.VISIBLE else View.GONE
+            if (shownNaverMap != null || shownGoogleMap != null) View.VISIBLE else View.GONE
         routeRow.visibility =
             if (plan.naverRoute != null || plan.googleRoute != null) View.VISIBLE else View.GONE
+        bindMapSearches(item)
 
         externalServerUrl = null
         externalDeviceEventId = null
@@ -589,6 +605,129 @@ class EventDetailActivity : AppCompatActivity() {
             button.text = action.label
             button.contentDescription = action.label
         }
+    }
+
+    /**
+     * Rebuilds the «지도 검색어» section for [item] from scratch, so
+     * paging to another item never leaves the previous item's rows
+     * behind. Entries sharing a keyword share one row: the keyword text
+     * (at most two lines, ellipsized) takes the remaining width while
+     * the per-kind buttons keep their size and a 48dp touch height.
+     * The section lives inside the detail scroll view, so ten entries
+     * simply scroll with the rest of the sheet.
+     */
+    private fun bindMapSearches(item: UnifiedScheduleItem) {
+        mapSearchContainer.removeAllViews()
+        val searches = item.mapSearches
+        if (searches.isNullOrEmpty()) {
+            mapSearchRow.visibility = View.GONE
+            return
+        }
+        val density = resources.displayMetrics.density.coerceAtLeast(0.1f)
+        fun dp(value: Float): Int = (value * density).toInt()
+        val primary = ContextCompat.getColor(this, R.color.event_text_primary)
+        val groups = MapLinks.groupMapSearchesByKeyword(searches)
+        for ((groupIndex, group) in groups.withIndex()) {
+            val (keyword, entries) = group
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (groupIndex > 0) topMargin = dp(8f)
+                }
+            }
+            val keywordView = TextView(this).apply {
+                text = keyword
+                textSize = 16f
+                setTextColor(primary)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(48f)
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f,
+                ).apply { marginEnd = dp(8f) }
+            }
+            row.addView(keywordView)
+            for ((buttonIndex, entry) in entries.withIndex()) {
+                val button = Button(this).apply {
+                    text = MapLinks.mapSearchButtonLabel(entry.label)
+                    contentDescription = MapLinks.mapSearchContentDescription(entry)
+                    background = ContextCompat.getDrawable(
+                        this@EventDetailActivity,
+                        R.drawable.event_button_soft,
+                    )
+                    setTextColor(
+                        ContextCompat.getColor(
+                            this@EventDetailActivity,
+                            R.color.event_button_soft_text_color,
+                        ),
+                    )
+                    textSize = 15f
+                    isAllCaps = false
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    minHeight = dp(48f)
+                    minimumHeight = dp(48f)
+                    minWidth = dp(48f)
+                    setPadding(dp(16f), 0, dp(16f), 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        if (buttonIndex > 0) marginStart = dp(8f)
+                    }
+                }
+                button.setOnClickListener { openMapSearch(entry) }
+                row.addView(button)
+            }
+            mapSearchContainer.addView(row)
+        }
+        mapSearchRow.visibility = View.VISIBLE
+    }
+
+    private fun mapSearchViewIntent(url: String): Intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    /** True when some installed app can open [url] (scheme re-checked here). */
+    private fun canOpenMapSearchUrl(url: String): Boolean {
+        if (!MapLinks.isAllowedMapSearchOpenUrl(url)) return false
+        return try {
+            packageManager.resolveActivity(mapSearchViewIntent(url), 0) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Opens a server search entry without building any URL: the first
+     * allowed target (appHref, then href) that an installed app can
+     * open wins; a target whose start fails falls through to the next.
+     * When nothing can be opened, the usual unavailable notice shows.
+     */
+    internal fun openMapSearch(entry: MapSearchEntry) {
+        val tried = mutableSetOf<String>()
+        while (true) {
+            val url = MapLinks.selectMapSearchUrl(entry) { candidate ->
+                candidate !in tried && canOpenMapSearchUrl(candidate)
+            } ?: break
+            tried += url
+            try {
+                startActivity(mapSearchViewIntent(url))
+                return
+            } catch (_: Exception) {
+                // This target could not be started after all: try the next.
+            }
+        }
+        Toast.makeText(this, "지도 앱을 열 수 없습니다", Toast.LENGTH_SHORT).show()
     }
 
     private fun showNotFound() {

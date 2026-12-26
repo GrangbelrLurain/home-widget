@@ -288,7 +288,7 @@ class AppUpdateTest {
         UpdateStateStore(context).saveAvailable(candidate("9.9.9"), 100L)
         val activity = launch()
         assertEquals(
-            "현재 버전: 1.6.0",
+            "현재 버전: 1.7.0",
             activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
         )
         assertEquals(
@@ -446,7 +446,7 @@ class AppUpdateTest {
         assertTrue(switchAfter === switch)
         assertFalse(switchAfter.isChecked)
         assertEquals(
-            "현재 버전: 1.6.0",
+            "현재 버전: 1.7.0",
             activity.findViewById<TextView>(R.id.text_installed_version).text.toString(),
         )
         assertTrue(

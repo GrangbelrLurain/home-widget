@@ -223,6 +223,31 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
+                <LinearLayout
+                    android:id="@+id/row_map_searches"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/detail_map_searches_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="지도 검색어"
+                        android:textColor="@color/event_text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/container_map_searches"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
                 <Button
                     android:id="@+id/button_open_external"
                     style="@style/EventSheetButtonText"
