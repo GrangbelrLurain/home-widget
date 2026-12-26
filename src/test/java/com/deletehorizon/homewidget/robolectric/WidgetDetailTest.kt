@@ -103,67 +103,197 @@ class WidgetDetailTest {
         assertEquals(1, listIntents.size)
     }
 
-    @Test
-    fun dateTapInsertsEventWhenHandlerExists() {
-        // No handler registered in this sandbox: no tap at all.
-        val noHandler = applyModel(WidgetFixtures.model())
-        assertFalse(noHandler.findViewById<View>(R.id.text_clock).hasOnClickListeners())
+    private fun slotView(root: View, slot: Int): View =
+        root.findViewById<View>(
+            context.resources.getIdentifier("row_schedule_$slot", "id", context.packageName),
+        )
 
-        // Register an insert handler, then the date line (and only its
-        // intent timestamps) carries the prefilled range.
-        val insertIntent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
-        val resolveInfo = ResolveInfo().apply {
-            activityInfo = ActivityInfo().apply {
-                packageName = "com.example.calendar"
-                name = "com.example.calendar.InsertActivity"
-            }
+    private fun newResolveInfo() = ResolveInfo().apply {
+        activityInfo = ActivityInfo().apply {
+            packageName = "com.example.calendar"
+            name = "com.example.calendar.InsertActivity"
         }
-        shadowOf(context.packageManager).addResolveInfoForIntent(insertIntent, resolveInfo)
-        val withHandler = applyModel(WidgetFixtures.model())
-        assertTrue(withHandler.findViewById<View>(R.id.text_clock).hasOnClickListeners())
+    }
 
-        val intent = WidgetIntents.addEventIntent(LocalDate.of(2026, 12, 23), WidgetFixtures.NOW)
-        assertEquals(Intent.ACTION_INSERT, intent.action)
-        assertEquals(CalendarContract.Events.CONTENT_URI, intent.data)
-        // NOW is 10:00 KST, so the insert starts at the next hour (11:00 KST).
-        val begin = intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1L)
-        val end = intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1L)
+    @Test
+    fun mainDateOpensCalendarAndDayHeadersInsertPerDate() {
+        // No insert handler registered: the main date line still opens the
+        // calendar (1.5.0 behaviour), but the day headers have no tap.
+        val noHandlerRv = WidgetRenderer.buildRemoteViews(
+            context, LayoutModel.specForSize(360.0, 700.0), WidgetFixtures.model(), widgetId = 7,
+        )
+        val noHandlerIntents = extractPendingIntents(noHandlerRv).mapNotNull { savedIntentOf(it) }
+        assertTrue(
+            "calendar time intent missing: ${noHandlerIntents.map { it.data }}",
+            noHandlerIntents.any { it.data.toString().startsWith("content://com.android.calendar/time/") },
+        )
+        assertTrue(
+            "insert intents must be absent without a handler",
+            noHandlerIntents.none { it.action == Intent.ACTION_INSERT },
+        )
+        val noHandlerView = applyModel(WidgetFixtures.model())
+        assertTrue(noHandlerView.findViewById<View>(R.id.text_clock).hasOnClickListeners())
+        assertFalse(slotView(noHandlerView, 1).hasOnClickListeners())
+
+        // Register insert handlers per date, then each day header carries
+        // an insert intent for its own date (distinct data URIs, so their
+        // PendingIntents cannot be mixed up by extras alone).
+        for (date in listOf(
+            WidgetFixtures.TODAY,
+            WidgetFixtures.TODAY.plusDays(1),
+            WidgetFixtures.TODAY.plusDays(3),
+        )) {
+            shadowOf(context.packageManager).addResolveInfoForIntent(
+                WidgetIntents.addEventIntent(date, WidgetFixtures.NOW),
+                newResolveInfo(),
+            )
+        }
+        val rv = WidgetRenderer.buildRemoteViews(
+            context, LayoutModel.specForSize(360.0, 700.0), WidgetFixtures.model(), widgetId = 7,
+        )
+        val intents = extractPendingIntents(rv).mapNotNull { savedIntentOf(it) }
+        val inserts = intents.filter { it.action == Intent.ACTION_INSERT }
+        assertEquals("insert intents: $inserts", 3, inserts.size)
+        assertEquals(3, inserts.map { it.dataString }.distinct().size)
+        fun beginFor(date: LocalDate): Long {
+            val intent = inserts.firstOrNull { it.data.toString().endsWith("/$date") }
+                ?: error("no insert intent for $date in ${inserts.map { it.data }}")
+            assertEquals("vnd.android.cursor.dir/event", intent.type)
+            val begin = intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1L)
+            val end = intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1L)
+            assertEquals(begin + 3600_000L, end)
+            return begin
+        }
+        // Today (NOW is 10:00 KST): next hour. Other days: 09:00.
         assertEquals(
             WidgetFixtures.TODAY.atTime(11, 0).atZone(com.deletehorizon.homewidget.pure.KST)
                 .toInstant().toEpochMilli(),
-            begin,
+            beginFor(WidgetFixtures.TODAY),
         )
-        assertEquals(begin + 3600_000L, end)
+        assertEquals(
+            WidgetFixtures.TODAY.plusDays(1).atTime(9, 0)
+                .atZone(com.deletehorizon.homewidget.pure.KST).toInstant().toEpochMilli(),
+            beginFor(WidgetFixtures.TODAY.plusDays(1)),
+        )
+        assertEquals(
+            WidgetFixtures.TODAY.plusDays(3).atTime(9, 0)
+                .atZone(com.deletehorizon.homewidget.pure.KST).toInstant().toEpochMilli(),
+            beginFor(WidgetFixtures.TODAY.plusDays(3)),
+        )
+
+        val view = applyModel(WidgetFixtures.model())
+        assertTrue(slotView(view, 1).hasOnClickListeners()) // 오늘 header
+        assertTrue(slotView(view, 5).hasOnClickListeners()) // tomorrow header
+        assertTrue(slotView(view, 8).hasOnClickListeners()) // +3 days header
     }
 
     @Test
-    fun refreshingShowsProgressInIconPlaceAndReapplyRestores() {
+    fun refreshingKeepsRefreshTapAndReapplyRestores() {
         val base = WidgetFixtures.model()
+        fun refreshButton(root: View) = root.findViewById<android.widget.ImageView>(R.id.button_refresh)
+
+        // While refreshing, the same button stays visible and tappable in
+        // the same spot (the provider dedupes the tap), showing the
+        // progress arc and describing itself as refreshing.
         val refreshing = base.copy(refreshStartedAt = WidgetFixtures.NOW)
         val view = applyModel(refreshing)
-        assertEquals(View.GONE, view.findViewById<View>(R.id.button_refresh).visibility)
-        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.progress_refresh).visibility)
-        assertFalse(view.findViewById<View>(R.id.button_refresh).hasOnClickListeners())
+        assertEquals(View.VISIBLE, refreshButton(view).visibility)
+        assertTrue(refreshButton(view).hasOnClickListeners())
+        assertEquals("새로고침 중", refreshButton(view).contentDescription)
+        val refreshingDrawable = refreshButton(view).drawable
 
-        // Expired marker (>=30s old): icon and its tap are back.
+        // Expired marker (>=30s old): the plain refresh icon is back.
         val expired = base.copy(refreshStartedAt = WidgetFixtures.NOW.minusSeconds(31))
         val expiredView = applyModel(expired)
-        assertEquals(View.VISIBLE, expiredView.findViewById<View>(R.id.button_refresh).visibility)
-        assertEquals(View.GONE, expiredView.findViewById<View>(R.id.progress_refresh).visibility)
-        assertTrue(expiredView.findViewById<View>(R.id.button_refresh).hasOnClickListeners())
+        assertEquals(View.VISIBLE, refreshButton(expiredView).visibility)
+        assertTrue(refreshButton(expiredView).hasOnClickListeners())
+        assertEquals("새로고침", refreshButton(expiredView).contentDescription)
+        assertTrue(
+            "expired drawable must differ from the progress arc",
+            refreshButton(expiredView).drawable?.constantState != refreshingDrawable?.constantState,
+        )
 
         // Reapplying a normal render onto the refreshing view restores the
-        // icon, and reapplying refresh again brings the progress back.
+        // icon, and reapplying refresh again brings the progress arc back.
         val spec = LayoutModel.specForSize(360.0, 700.0)
         WidgetRenderer.buildRemoteViews(context, spec, expired, widgetId = 7).reapply(context, view)
-        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.button_refresh).visibility)
-        assertEquals(View.GONE, view.findViewById<View>(R.id.progress_refresh).visibility)
+        assertEquals(View.VISIBLE, refreshButton(view).visibility)
+        assertTrue(refreshButton(view).hasOnClickListeners())
+        assertEquals("새로고침", refreshButton(view).contentDescription)
+        assertTrue(
+            refreshButton(view).drawable?.constantState != refreshingDrawable?.constantState,
+        )
         WidgetRenderer.buildRemoteViews(context, spec, refreshing, widgetId = 7).reapply(context, view)
-        assertEquals(View.GONE, view.findViewById<View>(R.id.button_refresh).visibility)
-        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.progress_refresh).visibility)
+        assertEquals(View.VISIBLE, refreshButton(view).visibility)
+        assertTrue(refreshButton(view).hasOnClickListeners())
+        assertEquals("새로고침 중", refreshButton(view).contentDescription)
+        assertEquals(
+            refreshingDrawable?.constantState,
+            refreshButton(view).drawable?.constantState,
+        )
     }
 
-    private fun savedIntentOf(pending: PendingIntent): Intent? = runCatching {
+    @Test
+    fun manifestDeclaresInsertAndCalendarQueries() {
+        var dir: java.io.File? = java.io.File(System.getProperty("user.dir") ?: ".")
+        var manifest: java.io.File? = null
+        while (dir != null && manifest == null) {
+            val candidate = java.io.File(dir, "src/main/AndroidManifest.xml")
+            if (candidate.isFile) manifest = candidate
+            dir = dir.parentFile
+        }
+        assertTrue("manifest not found", manifest != null)
+        val text = manifest!!.readText()
+        // INSERT handler visibility for resolveActivity on device.
+        assertTrue(text.contains("android.intent.action.INSERT"))
+        assertTrue(text.contains("vnd.android.cursor.dir/event"))
+        // calendarIntent VIEW + launch-package fallbacks visibility.
+        assertTrue(text.contains("com.android.calendar"))
+        assertTrue(text.contains("com.google.android.calendar"))
+        assertTrue(text.contains("com.samsung.android.calendar"))
+    }
+
+    @Test
+    fun manualRefreshSchedulesExpiryAlarmAndDedupesSecondTap() {
+        runCatching {
+            androidx.work.WorkManager.initialize(
+                context, androidx.work.Configuration.Builder().build(),
+            )
+        }
+        val cache = com.deletehorizon.homewidget.data.CacheStore(context)
+        cache.refreshStartedAt = null
+        cache.refreshRunId = null
+        val alarmManager = context.getSystemService(android.app.AlarmManager::class.java)
+        val alarmShadow = shadowOf(alarmManager)
+        alarmShadow.scheduledAlarms.clear()
+
+        val before = java.time.Instant.now()
+        val provider = com.deletehorizon.homewidget.widget.HomeWidgetProvider()
+        provider.onReceive(context, WidgetIntents.refreshIntent(context, 7))
+        val after = java.time.Instant.now()
+
+        val startedAt = cache.refreshStartedAt
+        assertTrue("marker must be set, was $startedAt", startedAt != null)
+        assertTrue(
+            "marker ${startedAt} outside [$before,$after]",
+            !startedAt!!.isBefore(before) && !startedAt.isAfter(after),
+        )
+        val expiryAlarms = alarmShadow.scheduledAlarms.filter {
+            savedIntentOf(it.operation)?.action == WidgetIntents.ACTION_REFRESH_EXPIRY
+        }
+        assertEquals("expiry alarms=$expiryAlarms", 1, expiryAlarms.size)
+        val trigger = java.time.Instant.ofEpochMilli(expiryAlarms.single().triggerAtMs)
+        assertTrue(
+            "expiry trigger $trigger not ~30s after start $startedAt",
+            !trigger.isBefore(startedAt.plusSeconds(28)) && !trigger.isAfter(startedAt.plusSeconds(32)),
+        )
+
+        // A second tap while the marker is fresh changes nothing.
+        provider.onReceive(context, WidgetIntents.refreshIntent(context, 7))
+        assertEquals(startedAt, cache.refreshStartedAt)
+    }
+
+    private fun savedIntentOf(pending: PendingIntent?): Intent? = runCatching {
         val shadow = shadowOf(pending)
         val method = shadow.javaClass.methods.firstOrNull { m ->
             m.name == "getSavedIntent" && m.parameterCount == 0

@@ -229,7 +229,7 @@ object ScheduleLogic {
 
     /** One row of the grouped schedule display. */
     sealed class DisplayRow {
-        data class DayHeader(val label: String) : DisplayRow()
+        data class DayHeader(val label: String, val date: LocalDate) : DisplayRow()
         data class Item(val annotated: Annotated) : DisplayRow()
         data class Overflow(val count: Int) : DisplayRow()
     }
@@ -323,7 +323,7 @@ object ScheduleLogic {
         for (a in selected) {
             val day = effectiveDay(a, today)
             if (day != lastDay) {
-                rows += DisplayRow.DayHeader(Format.dayLabel(day, today))
+                rows += DisplayRow.DayHeader(Format.dayLabel(day, today), day)
                 lastDay = day
             }
             rows += DisplayRow.Item(a)

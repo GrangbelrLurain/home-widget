@@ -36,6 +36,7 @@ import com.deletehorizon.homewidget.pure.SizeEntry
 import com.deletehorizon.homewidget.pure.StateText
 import com.deletehorizon.homewidget.pure.TextAlignmentSetting
 import com.deletehorizon.homewidget.pure.WidgetPrefs
+import com.deletehorizon.homewidget.pure.WidgetRequestCodes
 import com.deletehorizon.homewidget.pure.todayInKst
 import java.time.Instant
 
@@ -317,7 +318,7 @@ object WidgetRenderer {
         setSize(R.id.text_attribution, 10f * scale)
         rv.setTextColor(R.id.text_attribution, 0x99FFFFFF.toInt())
 
-        val codeBase = 10_000 + widgetId * 100
+        val codeBase = WidgetRequestCodes.base(widgetId)
 
         // ---- Date + status + weather (one line) ----
         rv.setViewVisibility(R.id.section_date_weather, if (prefs.showDateWeather) View.VISIBLE else View.GONE)
@@ -328,7 +329,7 @@ object WidgetRenderer {
             setText(R.id.text_clock, Format.dateHeader(model.now))
             rv.setOnClickPendingIntent(
                 R.id.text_clock,
-                WidgetIntents.activityOrNull(context, WidgetIntents.addEventIntentOrNull(context, model.now), codeBase + 1),
+                WidgetIntents.activityOrNull(context, WidgetIntents.calendarIntent(context, model.now), codeBase + WidgetRequestCodes.OFFSET_CLOCK),
             )
             if (bannerText.isNullOrBlank()) {
                 setVis(R.id.text_banner, View.GONE)
@@ -339,7 +340,7 @@ object WidgetRenderer {
                 if (model.status == FetchStatus.NOT_CONFIGURED || model.status == FetchStatus.UNAUTHORIZED) {
                     rv.setOnClickPendingIntent(
                         R.id.text_banner,
-                        WidgetIntents.activityOrNull(context, WidgetIntents.settingsIntent(context), codeBase + 8),
+                        WidgetIntents.activityOrNull(context, WidgetIntents.settingsIntent(context), codeBase + WidgetRequestCodes.OFFSET_BANNER),
                     )
                 } else {
                     // A previous reapplied render may have set the settings tap.
@@ -357,30 +358,34 @@ object WidgetRenderer {
             rv.setViewVisibility(R.id.row_weather, if (hideWeatherRow) View.GONE else View.VISIBLE)
             // The refresh button lives at the end of the weather row and
             // follows the row's visibility (explicit for reapply clarity).
-            // While a manual refresh runs, the progress indicator takes the
-            // icon's place and the button has no click (one run at a time);
-            // a start timestamp >=30s old is treated as finished.
+            // While a manual refresh runs, the same button (same spot, still
+            // tappable) shows the progress arc instead of the refresh icon;
+            // the provider dedupes taps while the marker is fresh, and a
+            // marker >=30s old is treated as finished. The image and its
+            // description are set explicitly every render for reapply.
             val refreshing = RefreshProgress.isActive(model.refreshStartedAt, model.now)
             rv.setViewVisibility(
                 R.id.button_refresh,
-                if (hideWeatherRow || refreshing) View.GONE else View.VISIBLE,
-            )
-            rv.setViewVisibility(
-                R.id.progress_refresh,
-                if (hideWeatherRow || !refreshing) View.GONE else View.VISIBLE,
+                if (hideWeatherRow) View.GONE else View.VISIBLE,
             )
             rv.setOnClickPendingIntent(R.id.button_refresh, null)
             if (!hideWeatherRow) {
-                if (!refreshing) {
-                    rv.setOnClickPendingIntent(
-                        R.id.button_refresh,
-                        WidgetIntents.broadcastPending(
-                            context,
-                            WidgetIntents.refreshIntent(context, widgetId),
-                            codeBase + 4,
-                        ),
-                    )
-                }
+                rv.setImageViewResource(
+                    R.id.button_refresh,
+                    if (refreshing) R.drawable.ic_refresh_progress else R.drawable.ic_refresh,
+                )
+                rv.setContentDescription(
+                    R.id.button_refresh,
+                    context.getString(if (refreshing) R.string.refreshing_desc else R.string.refresh_desc),
+                )
+                rv.setOnClickPendingIntent(
+                    R.id.button_refresh,
+                    WidgetIntents.broadcastPending(
+                        context,
+                        WidgetIntents.refreshIntent(context, widgetId),
+                        codeBase + WidgetRequestCodes.OFFSET_REFRESH,
+                    ),
+                )
                 if (weather != null) {
                     setText(R.id.text_weather_main, Format.weatherLine(weather, prefs.locationLabel))
                     if (weatherDetailVisible) {
@@ -395,7 +400,7 @@ object WidgetRenderer {
                     setText(R.id.text_attribution, "Open-Meteo")
                     rv.setOnClickPendingIntent(
                         R.id.text_attribution,
-                        WidgetIntents.activityOrNull(context, WidgetIntents.openMeteoIntent(), codeBase + 9),
+                        WidgetIntents.activityOrNull(context, WidgetIntents.openMeteoIntent(), codeBase + WidgetRequestCodes.OFFSET_ATTRIBUTION),
                     )
                 } else {
                     setText(
@@ -411,7 +416,7 @@ object WidgetRenderer {
                     rv.setOnClickPendingIntent(R.id.text_attribution, null)
                 }
                 val weatherPending =
-                    WidgetIntents.activityOrNull(context, WidgetIntents.weatherIntent(context), codeBase + 2)
+                    WidgetIntents.activityOrNull(context, WidgetIntents.weatherIntent(context), codeBase + WidgetRequestCodes.OFFSET_WEATHER)
                 rv.setOnClickPendingIntent(R.id.image_weather, weatherPending)
                 rv.setOnClickPendingIntent(R.id.text_weather_main, weatherPending)
                 rv.setOnClickPendingIntent(R.id.text_weather_detail, weatherPending)
@@ -455,7 +460,17 @@ object WidgetRenderer {
                         setVis(headerId, View.VISIBLE)
                         setText(headerId, row.label)
                         setSize(headerId, 15f * scale)
-                        rv.setOnClickPendingIntent(containerId, null)
+                        // Day-header tap inserts an event on this header's
+                        // date (distinct data URI per date; no tap at all
+                        // when no app handles inserts).
+                        rv.setOnClickPendingIntent(
+                            containerId,
+                            WidgetIntents.activityOrNull(
+                                context,
+                                WidgetIntents.addEventIntentOrNull(context, row.date, model.now),
+                                WidgetRequestCodes.slot(widgetId, i),
+                            ),
+                        )
                     }
                     is ScheduleLogic.DisplayRow.Item -> {
                         val a = row.annotated
@@ -493,7 +508,7 @@ object WidgetRenderer {
                             WidgetIntents.activityOrNull(
                                 context,
                                 WidgetIntents.eventDetailIntent(context, a.item),
-                                codeBase + 10 + i,
+                                WidgetRequestCodes.slot(widgetId, i),
                             ),
                         )
                     }
@@ -511,7 +526,7 @@ object WidgetRenderer {
                             WidgetIntents.activityOrNull(
                                 context,
                                 WidgetIntents.scheduleListIntent(context),
-                                codeBase + 10 + i,
+                                WidgetRequestCodes.slot(widgetId, i),
                             ),
                         )
                     }
@@ -530,7 +545,7 @@ object WidgetRenderer {
                 )
                 rv.setOnClickPendingIntent(
                     R.id.text_schedule_empty,
-                    WidgetIntents.activityOrNull(context, WidgetIntents.settingsIntent(context), codeBase + 60),
+                    WidgetIntents.activityOrNull(context, WidgetIntents.settingsIntent(context), codeBase + WidgetRequestCodes.OFFSET_SCHEDULE_EMPTY),
                 )
             } else {
                 setVis(R.id.text_schedule_empty, View.GONE)
@@ -577,7 +592,7 @@ object WidgetRenderer {
                     WidgetIntents.activityOrNull(
                         context,
                         WidgetIntents.appIntent(component),
-                        20_000 + widgetId * 100 + slot,
+                        WidgetRequestCodes.shortcut(widgetId, slot),
                     ),
                 )
             }
@@ -597,7 +612,7 @@ object WidgetRenderer {
                 WidgetIntents.activityOrNull(
                     context,
                     WidgetIntents.allAppsIntent(context),
-                    20_000 + widgetId * 100 + 7,
+                    WidgetRequestCodes.allApps(widgetId),
                 ),
             )
         } else {

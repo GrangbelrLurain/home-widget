@@ -130,7 +130,7 @@ class MapLinksTest {
             plan.naverRoute!!.fallbackUrl,
         )
         assertEquals(
-            "https://www.google.com/maps/dir/?api=1&destination=37.5665,126.978",
+            "https://www.google.com/maps/dir/?api=1&destination=37.5665%2C126.978",
             plan.googleRoute!!.url,
         )
     }
@@ -141,7 +141,11 @@ class MapLinksTest {
         assertEquals("네이버 지도", plan.naverMap?.label)
         assertTrue(plan.naverMap!!.url.contains("query=37.5%2C127"))
         assertTrue(plan.googleMap!!.url.contains("query=37.5%2C127"))
-        assertTrue(plan.naverRoute!!.url.contains("dname=&appname="))
+        // No destination name: the dname parameter is omitted entirely.
+        assertEquals(
+            "nmap://route/car?dlat=37.5&dlng=127&appname=com.deletehorizon.homewidget",
+            plan.naverRoute!!.url,
+        )
         assertEquals(
             "https://map.naver.com/p/search/37.5%2C127",
             plan.naverRoute!!.fallbackUrl,
@@ -164,7 +168,7 @@ class MapLinksTest {
         assertNull(plan.naverRoute)
         assertNotNull(plan.googleRoute)
         assertEquals(
-            "https://www.google.com/maps/dir/?api=1&destination=0,0",
+            "https://www.google.com/maps/dir/?api=1&destination=0%2C0",
             plan.googleRoute!!.url,
         )
         // Map buttons still exist.
@@ -283,6 +287,16 @@ class MapLinksTest {
     }
 
     @Test
+    fun mixedUrlPlaceYieldsNoMapButtons() {
+        // A place that merely contains a link is not used as a search query.
+        val mixed = MapLinks.plan(null, "회의실 https://meet.example.com/abc", null, null, null)
+        assertTrue(mixed.isEmpty)
+        val mixedWww = MapLinks.plan(null, "회의실 www.example.com/room", null, null, null)
+        assertTrue(mixedWww.isEmpty)
+        assertTrue(MapLinks.isUrlLike("회의실 https://meet.example.com/abc"))
+    }
+
+    @Test
     fun deviceLocationUsesSearchMode() {
         val device = UnifiedScheduleItem(
             source = ScheduleSource.DEVICE,
@@ -322,7 +336,7 @@ class MapLinksTest {
             assertEquals("127", MapLinks.formatCoordinate(127.0))
             val plan = MapLinks.plan(null, null, 37.5, 127.25, null)
             assertEquals(
-                "https://www.google.com/maps/dir/?api=1&destination=37.5,127.25",
+                "https://www.google.com/maps/dir/?api=1&destination=37.5%2C127.25",
                 plan.googleRoute!!.url,
             )
             assertTrue(plan.naverRoute!!.url.contains("dlat=37.5&dlng=127.25"))

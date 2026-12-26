@@ -30,6 +30,9 @@ object WorkScheduler {
     const val MODE_FULL = "full"
     const val MODE_CALENDAR = "calendar"
 
+    /** Owner token of a manual (widget-tap) refresh run; absent for other passes. */
+    const val INPUT_RUN_ID = "refresh_run_id"
+
     fun schedulePeriodic(context: Context) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -87,9 +90,11 @@ object WorkScheduler {
         }
     }
 
-    fun enqueueImmediate(context: Context) {
+    fun enqueueImmediate(context: Context, runId: String? = null) {
+        val data = Data.Builder().putString(INPUT_MODE, MODE_FULL)
+        if (runId != null) data.putString(INPUT_RUN_ID, runId)
         val request = OneTimeWorkRequestBuilder<RefreshWorker>()
-            .setInputData(Data.Builder().putString(INPUT_MODE, MODE_FULL).build())
+            .setInputData(data.build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context)

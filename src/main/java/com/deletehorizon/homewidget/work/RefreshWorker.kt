@@ -30,6 +30,7 @@ class RefreshWorker(
             context = applicationContext,
             mode = inputData.getString(WorkScheduler.INPUT_MODE) ?: WorkScheduler.MODE_FULL,
             runAttemptCount = runAttemptCount,
+            runId = inputData.getString(WorkScheduler.INPUT_RUN_ID),
         )
         return if (retryForToken) Result.retry() else Result.success()
     }
@@ -50,6 +51,7 @@ internal suspend fun runRefresh(
     mode: String,
     runAttemptCount: Int,
     loadToken: () -> TokenLoadResult = { TokenStore(context).load() },
+    runId: String? = null,
 ): Boolean {
     val cache = CacheStore(context)
     var retryForUnreadableToken = false
@@ -113,10 +115,16 @@ internal suspend fun runRefresh(
     }
 
     } finally {
-        // Success, failure and offline all land here: the progress marker
-        // is cleared before the final render shows the refresh icon again.
-        // (If the process dies instead, renders >=30s later ignore it.)
-        cache.refreshStartedAt = null
+        // Success, failure, offline and cancellation all land here. Only
+        // the manual run that owns the progress marker clears it (and only
+        // when it is not about to be retried), so other passes finishing
+        // in between never hide a manual refresh still running. A run
+        // cancelled by REPLACE still passes through here and clears its
+        // own marker. (If the process dies instead, the expiry alarm and
+        // the 30s render expiry hide the indicator.)
+        if (!retryForUnreadableToken && cache.clearRefreshMarkerIfOwner(runId)) {
+            WidgetUpdater.cancelRefreshExpiry(context)
+        }
         WidgetUpdater.updateAll(context)
     }
     return retryForUnreadableToken

@@ -106,4 +106,60 @@ class RefreshWorkerTokenTest {
         // The cached dashboard body itself is still never overwritten by a failed pass.
         assertEquals("""{"weather":null}""", cache.dashboardJson)
     }
+
+    private fun setMarker(cache: CacheStore, runId: String): Instant {
+        val started = Instant.parse("2026-12-23T01:00:00Z")
+        cache.refreshStartedAt = started
+        cache.refreshRunId = runId
+        return started
+    }
+
+    @Test
+    fun nonManualPassDoesNotClearManualRefreshMarker() {
+        val cache = CacheStore(context)
+        val started = setMarker(cache, "manual-1")
+        val retry = runBlocking {
+            runRefresh(
+                context = context,
+                mode = WorkScheduler.MODE_CALENDAR,
+                runAttemptCount = 0,
+                runId = null,
+            )
+        }
+        assertFalse(retry)
+        assertEquals(started, cache.refreshStartedAt)
+        assertEquals("manual-1", cache.refreshRunId)
+    }
+
+    @Test
+    fun manualOwnerPassClearsItsOwnMarker() {
+        val cache = CacheStore(context)
+        setMarker(cache, "manual-1")
+        runBlocking {
+            runRefresh(
+                context = context,
+                mode = WorkScheduler.MODE_CALENDAR,
+                runAttemptCount = 0,
+                runId = "manual-1",
+            )
+        }
+        assertEquals(null, cache.refreshStartedAt)
+        assertEquals(null, cache.refreshRunId)
+    }
+
+    @Test
+    fun supersededManualPassDoesNotClearNewerMarker() {
+        val cache = CacheStore(context)
+        val started = setMarker(cache, "manual-2")
+        runBlocking {
+            runRefresh(
+                context = context,
+                mode = WorkScheduler.MODE_CALENDAR,
+                runAttemptCount = 0,
+                runId = "manual-1",
+            )
+        }
+        assertEquals(started, cache.refreshStartedAt)
+        assertEquals("manual-2", cache.refreshRunId)
+    }
 }

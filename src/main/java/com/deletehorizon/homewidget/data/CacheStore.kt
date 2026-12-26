@@ -47,6 +47,25 @@ class CacheStore(context: Context) {
         get() = prefs.getLong(KEY_REFRESH_STARTED_AT, -1L).takeIf { it >= 0 }?.let { Instant.ofEpochMilli(it) }
         set(value) = prefs.edit().putLong(KEY_REFRESH_STARTED_AT, value?.toEpochMilli() ?: -1L).apply()
 
+    /**
+     * Owner token of the in-progress manual refresh. Only the worker run
+     * carrying this id may clear the marker, so a periodic/calendar pass
+     * finishing in between never hides a manual refresh still running.
+     */
+    var refreshRunId: String?
+        get() = prefs.getString(KEY_REFRESH_RUN_ID, null)
+        set(value) = prefs.edit().putString(KEY_REFRESH_RUN_ID, value).apply()
+
+    /** Clears the marker only when [runId] is still the recorded owner. */
+    fun clearRefreshMarkerIfOwner(runId: String?): Boolean {
+        if (runId == null || refreshRunId != runId) return false
+        prefs.edit()
+            .putLong(KEY_REFRESH_STARTED_AT, -1L)
+            .remove(KEY_REFRESH_RUN_ID)
+            .apply()
+        return true
+    }
+
     fun saveGoodDashboard(json: String, at: Instant) {
         prefs.edit()
             .putString(KEY_DASHBOARD, json)
@@ -68,5 +87,6 @@ class CacheStore(context: Context) {
         private const val KEY_EVENTS = "device_events_json"
         private const val KEY_EVENTS_AT = "device_events_read_at"
         private const val KEY_REFRESH_STARTED_AT = "refresh_started_at"
+        private const val KEY_REFRESH_RUN_ID = "refresh_run_id"
     }
 }

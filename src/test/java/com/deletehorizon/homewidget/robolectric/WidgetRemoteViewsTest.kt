@@ -1061,9 +1061,10 @@ class WidgetRemoteViewsTest {
             }.getOrNull()
         }
         val datas = intents.mapNotNull { it.data?.toString() }
-        // 1.6.0: schedule rows open the detail sheet by stable key (no direct
-        // trip/calendar-event links), and the date line's insert intent has
-        // no handler registered in this sandbox, so no calendar intent at all.
+        // Main date line opens the calendar at today (1.5.0 behaviour);
+        // schedule rows open the detail sheet by stable key (no direct
+        // trip/calendar-event links).
+        assertTrue("calendar time intent missing: $datas", datas.any { it.startsWith("content://com.android.calendar/time/") })
         assertTrue("detail intent missing: $datas", datas.any { it.startsWith("homewidget://event-detail/") })
         assertTrue("direct trip intent must be gone: $datas", datas.none { it == "https://home-lab.example.com/trips/t1/itinerary/it1" })
         assertTrue("open-meteo attribution intent missing: $datas", datas.any { it == "https://open-meteo.com/" })

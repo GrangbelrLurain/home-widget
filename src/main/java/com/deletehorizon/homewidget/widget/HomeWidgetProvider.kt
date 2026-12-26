@@ -9,6 +9,7 @@ import com.deletehorizon.homewidget.data.CacheStore
 import com.deletehorizon.homewidget.pure.RefreshProgress
 import com.deletehorizon.homewidget.work.WorkScheduler
 import java.time.Instant
+import java.util.UUID
 
 class HomeWidgetProvider : AppWidgetProvider() {
 
@@ -48,11 +49,24 @@ class HomeWidgetProvider : AppWidgetProvider() {
                 val cache = CacheStore(context)
                 val now = Instant.now()
                 if (!RefreshProgress.isActive(cache.refreshStartedAt, now)) {
+                    val runId = UUID.randomUUID().toString()
                     cache.refreshStartedAt = now
+                    cache.refreshRunId = runId
                     WidgetUpdater.updateAll(context, now)
+                    // Re-render once the marker expires even if the worker dies.
+                    WidgetUpdater.scheduleRefreshExpiry(
+                        context, now.plusSeconds(RefreshProgress.TIMEOUT_SECONDS),
+                    )
                     WorkScheduler.scheduleAll(context)
-                    WorkScheduler.enqueueImmediate(context)
+                    WorkScheduler.enqueueImmediate(context, runId)
                 }
+            }
+            WidgetIntents.ACTION_REFRESH_EXPIRY -> {
+                // The 30s marker has expired; render from cache so the
+                // progress indicator is replaced by the refresh icon. The
+                // worker (if still running) clears the marker at the end
+                // and re-renders again.
+                WidgetUpdater.updateAll(context)
             }
             WidgetIntents.ACTION_EVENT_ALARM -> {
                 // Re-render from cache only; the next refresh stays on WorkManager.

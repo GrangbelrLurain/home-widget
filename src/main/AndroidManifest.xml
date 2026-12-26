@@ -13,6 +13,24 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Event-insert handlers for the schedule day-header tap; without
+             this declaration resolveActivity() is visibility-filtered and
+             the tap would wrongly disappear on device. -->
+        <intent>
+            <action android:name="android.intent.action.INSERT" />
+            <data android:mimeType="vnd.android.cursor.dir/event" />
+        </intent>
+        <!-- Calendar VIEW target (content://com.android.calendar/time/...)
+             and launch-package fallbacks for the main date line. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data
+                android:host="com.android.calendar"
+                android:scheme="content" />
+        </intent>
+        <package android:name="com.google.android.calendar" />
+        <package android:name="com.android.calendar" />
+        <package android:name="com.samsung.android.calendar" />
         <package android:name="com.sec.android.daemonapp" />
         <package android:name="com.samsung.android.weather" />
         <package android:name="com.samsung.android.weatherapp" />
@@ -77,7 +95,7 @@
 
         <activity
             android:name=".ui.EventDetailActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|fontScale"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="일정 상세"

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Static arc used as the ProgressBar indeterminate drawable while a
-     manual refresh runs; it replaces the refresh icon in the weather row
-     (with the same baked shadow treatment as ic_refresh). -->
+<!-- Static progress arc shown in place of the refresh icon (same button,
+     same spot) while a manual refresh runs, with the same baked shadow
+     treatment as ic_refresh. -->
 <rotate xmlns:android="http://schemas.android.com/apk/res/android"
     android:fromDegrees="0"
     android:pivotX="50%"

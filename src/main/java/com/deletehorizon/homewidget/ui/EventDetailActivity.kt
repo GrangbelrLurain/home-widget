@@ -16,8 +16,13 @@ import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import android.view.GestureDetector
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import com.deletehorizon.homewidget.R
 import com.deletehorizon.homewidget.data.DeviceCalendarReader
@@ -30,6 +35,7 @@ import com.deletehorizon.homewidget.pure.UrlPolicy
 import com.deletehorizon.homewidget.pure.todayInKst
 import com.deletehorizon.homewidget.widget.WidgetRenderer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -95,6 +101,20 @@ class EventDetailActivity : AppCompatActivity() {
     private var listRows: List<ScheduleListRow> = emptyList()
     private var listAdapter: ScheduleListAdapter? = null
 
+    private var loadJob: Job? = null
+    private var loadGeneration: Int = 0
+
+    /** True when the current detail was reached from list mode (back returns to the list). */
+    private var detailOpenedFromList: Boolean = false
+    private var listScrollIndex: Int = 0
+    private var listScrollTop: Int = 0
+
+    private var gestureStartedAtTop: Boolean = false
+    private var swipeConsumed: Boolean = false
+
+    private var insetTopPx: Int = 0
+    private var insetBottomPx: Int = 0
+
     private data class ScheduleListRow(val headerLabel: String?, val itemIndex: Int)
 
     private val gestureDetector by lazy {
@@ -107,24 +127,30 @@ class EventDetailActivity : AppCompatActivity() {
                     velocityX: Float,
                     velocityY: Float,
                 ): Boolean {
-                    if (mode != MODE_DETAIL || items.isEmpty() || e1 == null) {
-                        return false
-                    }
+                    if (e1 == null) return false
                     val dx = e2.x - e1.x
                     val dy = e2.y - e1.y
                     val adx = kotlin.math.abs(dx)
                     val ady = kotlin.math.abs(dy)
                     val minDistance = 40 * resources.displayMetrics.density
-                    if (adx > ady && adx >= minDistance) {
+                    if (mode == MODE_DETAIL && items.isNotEmpty() && adx > ady && adx >= minDistance) {
                         // Swipe left: next item; swipe right: previous item.
+                        // Mark consumed so dispatchTouchEvent sends the
+                        // children ACTION_CANCEL instead of the final UP:
+                        // a swipe starting on a button must not also click it.
+                        swipeConsumed = true
                         if (dx < 0) showIndex(ScheduleLogic.nextIndex(currentIndex, items.size))
                         else showIndex(ScheduleLogic.previousIndex(currentIndex, items.size))
                         return true
                     }
-                    if (dy > adx && dy >= minDistance) {
-                        // Down-swipe dismisses only from the top of the
-                        // content, so vertical scrolling never conflicts.
-                        if (!detailScroll.canScrollVertically(-1)) finish()
+                    if (dy > adx && dy >= minDistance && gestureStartedAtTop) {
+                        // Down-swipe dismisses only when the finger went
+                        // down already at the top of the content (detail
+                        // scroll, list, or the non-scrolling not-found
+                        // view), so scrolling back to the top mid-gesture
+                        // never closes the sheet.
+                        swipeConsumed = true
+                        finish()
                         return true
                     }
                     return false
@@ -136,15 +162,13 @@ class EventDetailActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_event_detail)
-        applyEdgeToEdgeInsets(findViewById(R.id.event_detail_root))
         bindViews()
+        applyDetailInsets()
 
         root.setOnClickListener { finish() }
         sheet.setOnClickListener { /* taps inside the sheet belong to the sheet */ }
 
         findViewById<Button>(R.id.button_close_detail).setOnClickListener { finish() }
-        findViewById<Button>(R.id.button_close_detail_bottom).setOnClickListener { finish() }
-        findViewById<Button>(R.id.button_close_not_found).setOnClickListener { finish() }
         prevButton.setOnClickListener {
             showIndex(ScheduleLogic.previousIndex(currentIndex, items.size))
         }
@@ -159,13 +183,31 @@ class EventDetailActivity : AppCompatActivity() {
 
         listAdapter = ScheduleListAdapter()
         listView.adapter = listAdapter
+        listView.divider = null
         listView.setOnItemClickListener { _, _, position, _ ->
             val row = listRows.getOrNull(position) ?: return@setOnItemClickListener
             if (row.headerLabel == null && row.itemIndex >= 0) {
+                captureListScroll()
+                detailOpenedFromList = true
                 mode = MODE_DETAIL
                 showIndex(row.itemIndex)
             }
         }
+
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (mode == MODE_DETAIL && detailOpenedFromList) {
+                        mode = MODE_LIST
+                        showListMode()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            },
+        )
 
         root.viewTreeObserver.addOnGlobalLayoutListener {
             if (::detailScroll.isInitialized && loaded) updateSheetHeight()
@@ -175,17 +217,32 @@ class EventDetailActivity : AppCompatActivity() {
         val restoredKey = savedInstanceState?.getString(KEY_STATE_KEY)
         mode = restoredMode ?: modeFromIntent(intent)
         pendingKey = restoredKey ?: keyFromIntent(intent)
+        detailOpenedFromList = savedInstanceState?.getBoolean(KEY_STATE_FROM_LIST, false) ?: false
+        listScrollIndex = savedInstanceState?.getInt(KEY_STATE_LIST_INDEX, 0) ?: 0
+        listScrollTop = savedInstanceState?.getInt(KEY_STATE_LIST_TOP, 0) ?: 0
         showLoadingState()
+        startLoad()
+    }
 
-        lifecycleScope.launch {
+    /**
+     * (Re)reads the widget cache off the main thread. Each call supersedes
+     * the previous one: the older job is cancelled and its generation is
+     * stale, so a slow earlier load can never overwrite a newer intent's
+     * result when loads finish out of order.
+     */
+    private fun startLoad() {
+        val generation = ++loadGeneration
+        loadJob?.cancel()
+        loadJob = lifecycleScope.launch {
             val model = withContext(Dispatchers.IO) {
                 WidgetRenderer.buildModel(this@EventDetailActivity)
             }
             val annotated = withContext(Dispatchers.IO) {
                 WidgetRenderer.mergedAnnotated(model)
             }
+            if (generation != loadGeneration) return@launch
             if (!injected && !isFinishing && !isDestroyed) {
-                showLoaded(annotated, model.prefs.baseUrl, model.now)
+                applyLoadedData(annotated, model.prefs.baseUrl, model.now)
             }
         }
     }
@@ -195,13 +252,21 @@ class EventDetailActivity : AppCompatActivity() {
         setIntent(intent)
         mode = modeFromIntent(intent)
         pendingKey = keyFromIntent(intent)
+        detailOpenedFromList = false
         if (loaded) bindFromState()
+        // Always re-read the cache for the new intent; out-of-order
+        // completions are discarded by generation in startLoad().
+        startLoad()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (mode == MODE_LIST) captureListScroll()
         super.onSaveInstanceState(outState)
         outState.putString(KEY_STATE_MODE, mode)
         outState.putString(KEY_STATE_KEY, pendingKey ?: currentKey())
+        outState.putBoolean(KEY_STATE_FROM_LIST, detailOpenedFromList)
+        outState.putInt(KEY_STATE_LIST_INDEX, listScrollIndex)
+        outState.putInt(KEY_STATE_LIST_TOP, listScrollTop)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -210,8 +275,64 @@ class EventDetailActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (::detailScroll.isInitialized) gestureDetector.onTouchEvent(ev)
+        if (!::detailScroll.isInitialized) return super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            swipeConsumed = false
+            gestureStartedAtTop = isAtTopNow()
+        }
+        gestureDetector.onTouchEvent(ev)
+        if (swipeConsumed && ev.actionMasked == MotionEvent.ACTION_UP) {
+            // The fling was claimed as a sheet swipe: deliver ACTION_CANCEL
+            // to the children instead of the UP, so no button under the
+            // finger also receives its click.
+            swipeConsumed = false
+            val cancel = MotionEvent.obtain(ev.downTime, ev.eventTime, MotionEvent.ACTION_CANCEL, ev.x, ev.y, 0)
+            try {
+                window?.decorView?.dispatchTouchEvent(cancel)
+            } finally {
+                cancel.recycle()
+            }
+            return true
+        }
         return super.dispatchTouchEvent(ev)
+    }
+
+    private fun isAtTopNow(): Boolean = when {
+        mode == MODE_LIST -> !listView.canScrollVertically(-1)
+        notFoundView.visibility == View.VISIBLE -> true
+        else -> !detailScroll.canScrollVertically(-1)
+    }
+
+    private fun captureListScroll() {
+        listScrollIndex = listView.firstVisiblePosition.coerceAtLeast(0)
+        listScrollTop = listView.getChildAt(0)?.top ?: 0
+    }
+
+    /**
+     * Edge-to-edge insets for this sheet: system bars and the display
+     * cutout pad every side of the root (left/right matter in landscape),
+     * and the vertical insets are remembered so the scroll-area budget in
+     * [availableScrollHeightPx] subtracts them.
+     */
+    private fun applyDetailInsets() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val baseLeft = root.paddingLeft
+        val baseTop = root.paddingTop
+        val baseRight = root.paddingRight
+        val baseBottom = root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            insetTopPx = maxOf(bars.top, cutout.top)
+            insetBottomPx = maxOf(bars.bottom, cutout.bottom)
+            view.updatePadding(
+                left = baseLeft + maxOf(bars.left, cutout.left),
+                top = baseTop + insetTopPx,
+                right = baseRight + maxOf(bars.right, cutout.right),
+                bottom = baseBottom + insetBottomPx,
+            )
+            insets
+        }
     }
 
     private fun bindViews() {
@@ -265,6 +386,14 @@ class EventDetailActivity : AppCompatActivity() {
         now: Instant = Instant.now(),
     ) {
         injected = true
+        applyLoadedData(annotated, baseUrl, now)
+    }
+
+    private fun applyLoadedData(
+        annotated: List<ScheduleLogic.Annotated>,
+        baseUrl: String,
+        now: Instant,
+    ) {
         loaded = true
         items = annotated
         this.baseUrl = baseUrl
@@ -316,8 +445,11 @@ class EventDetailActivity : AppCompatActivity() {
         tripRow.visibility = if (trip.isNotEmpty()) View.VISIBLE else View.GONE
         if (trip.isNotEmpty()) tripText.text = trip
 
+        // The place text is shown as-is even when it contains a link
+        // (e.g. "회의실 https://..."); MapLinks simply offers no map
+        // buttons for such places.
         val place = item.place?.trim().orEmpty()
-        val showPlace = place.isNotEmpty() && !MapLinks.isUrlLike(place)
+        val showPlace = place.isNotEmpty()
         placeRow.visibility = if (showPlace) View.VISIBLE else View.GONE
         if (showPlace) placeText.text = place
 
@@ -424,13 +556,12 @@ class EventDetailActivity : AppCompatActivity() {
         val today = todayInKst(now)
         val rows = mutableListOf<ScheduleListRow>()
         var lastDay: java.time.LocalDate? = null
-        for (annotated in items) {
+        for ((itemIndex, annotated) in items.withIndex()) {
             val day = ScheduleLogic.effectiveDay(annotated, today)
             if (day != lastDay) {
                 rows += ScheduleListRow(Format.dayLabel(day, today), -1)
                 lastDay = day
             }
-            val itemIndex = items.indexOfFirst { it === annotated }
             rows += ScheduleListRow(null, itemIndex)
         }
         listRows = rows
@@ -441,6 +572,11 @@ class EventDetailActivity : AppCompatActivity() {
         } else {
             listView.visibility = View.VISIBLE
             listEmptyText.visibility = View.GONE
+            if (listScrollIndex > 0 || listScrollTop != 0) {
+                val index = listScrollIndex
+                val top = listScrollTop
+                listView.post { listView.setSelectionFromTop(index, top) }
+            }
         }
         updateSheetHeight()
     }
@@ -450,9 +586,9 @@ class EventDetailActivity : AppCompatActivity() {
         if (!::detailScroll.isInitialized) return
         val available = availableScrollHeightPx()
         if (mode == MODE_LIST) {
-            // The list sheet covers about 85% of the window height, leaving
-            // a visible scrim strip above it like the detail sheet.
-            val basis = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
+            // The list sheet covers about 85% of the usable window height,
+            // leaving a visible scrim strip above it like the detail sheet.
+            val basis = effectiveWindowHeightPx()
             val target = (available - (basis * 0.15f).toInt())
                 .coerceAtLeast((120 * resources.displayMetrics.density).toInt())
                 .coerceAtMost(available)
@@ -484,10 +620,16 @@ class EventDetailActivity : AppCompatActivity() {
         }
     }
 
+    /** Window height minus the vertical system-bar/cutout insets. */
+    private fun effectiveWindowHeightPx(): Int {
+        val raw = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
+        return (raw - insetTopPx - insetBottomPx).coerceAtLeast(0)
+    }
+
     private fun availableScrollHeightPx(): Int {
         val density = resources.displayMetrics.density.coerceAtLeast(0.1f)
         fun dp(value: Float): Int = (value * density).toInt()
-        val basis = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
+        val basis = effectiveWindowHeightPx()
         val handlePart = handle.measuredHeight.takeIf { it > 0 } ?: dp(16f)
         val headerPart = headerRow.measuredHeight.takeIf { it > 0 } ?: dp(48f)
         val navPart = if (mode == MODE_LIST) 0 else {
@@ -561,41 +703,50 @@ class EventDetailActivity : AppCompatActivity() {
 
         override fun getItemId(position: Int): Long = position.toLong()
 
+        override fun getItemViewType(position: Int): Int =
+            if (rows.getOrNull(position)?.headerLabel != null) VIEW_TYPE_HEADER else VIEW_TYPE_ITEM
+
+        override fun getViewTypeCount(): Int = 2
+
+        override fun isEnabled(position: Int): Boolean =
+            rows.getOrNull(position)?.headerLabel == null
+
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val row = rows[position]
+            // Rows carry no horizontal padding of their own: the sheet's
+            // 20dp padding is the single inset, aligned with the title.
             val density = parent.resources.displayMetrics.density
-            val padH = (20 * density).toInt()
             val padV = (12 * density).toInt()
             val primary = resources.getColor(R.color.event_text_primary, theme)
             val secondary = resources.getColor(R.color.event_text_secondary, theme)
             return if (row.headerLabel != null) {
-                TextView(parent.context).apply {
-                    text = row.headerLabel
+                val header = (convertView as? TextView) ?: TextView(parent.context).apply {
                     textSize = 15f
-                    setTextColor(secondary)
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    setPadding(padH, padV, padH, padV)
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     )
+                }
+                header.apply {
+                    text = row.headerLabel
+                    setTextColor(secondary)
+                    setPadding(0, padV, 0, padV)
+                    isEnabled = false
                     isClickable = false
+                    isFocusable = false
                 }
             } else {
                 val annotated = items.getOrNull(row.itemIndex)
-                LinearLayout(parent.context).apply {
+                val itemRow = (convertView as? LinearLayout) ?: LinearLayout(parent.context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(padH, padV, padH, padV)
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     )
-                    minimumHeight = (48 * density).toInt()
                     val timeView = TextView(context).apply {
-                        text = annotated?.let { Format.scheduleTimeLabel(it.item) }.orEmpty()
                         textSize = 14f
-                        setTextColor(if (annotated?.finished == true) secondary else primary)
                         setTypeface(typeface, android.graphics.Typeface.BOLD)
                         layoutParams = LinearLayout.LayoutParams(
                             (64 * density).toInt(),
@@ -603,12 +754,7 @@ class EventDetailActivity : AppCompatActivity() {
                         )
                     }
                     val titleView = TextView(context).apply {
-                        text = annotated?.let { Format.scheduleTitleText(it, now) }.orEmpty()
                         textSize = 16f
-                        setTextColor(if (annotated?.finished == true) secondary else primary)
-                        if (annotated?.next == true) {
-                            setTypeface(typeface, android.graphics.Typeface.BOLD)
-                        }
                         maxLines = 2
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         layoutParams = LinearLayout.LayoutParams(
@@ -620,8 +766,24 @@ class EventDetailActivity : AppCompatActivity() {
                     addView(timeView)
                     addView(titleView)
                 }
+                itemRow.apply {
+                    setPadding(0, padV, 0, padV)
+                    minimumHeight = (48 * density).toInt()
+                    isEnabled = true
+                    val timeView = getChildAt(0) as TextView
+                    val titleView = getChildAt(1) as TextView
+                    timeView.text = annotated?.let { Format.scheduleTimeLabel(it.item) }.orEmpty()
+                    timeView.setTextColor(if (annotated?.finished == true) secondary else primary)
+                    titleView.text = annotated?.let { Format.scheduleTitleText(it, now) }.orEmpty()
+                    titleView.setTextColor(if (annotated?.finished == true) secondary else primary)
+                    titleView.setTypeface(
+                        titleView.typeface,
+                        if (annotated?.next == true) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL,
+                    )
+                }
             }
         }
+
     }
 
     companion object {
@@ -636,6 +798,12 @@ class EventDetailActivity : AppCompatActivity() {
 
         private const val KEY_STATE_MODE = "state_mode"
         private const val KEY_STATE_KEY = "state_key"
+        private const val KEY_STATE_FROM_LIST = "state_from_list"
+        private const val KEY_STATE_LIST_INDEX = "state_list_index"
+        private const val KEY_STATE_LIST_TOP = "state_list_top"
+
+        private const val VIEW_TYPE_HEADER = 0
+        private const val VIEW_TYPE_ITEM = 1
 
         private fun modeFromIntent(intent: Intent?): String =
             if (intent?.getStringExtra(EXTRA_MODE) == MODE_LIST) MODE_LIST else MODE_DETAIL

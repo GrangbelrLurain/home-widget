@@ -318,12 +318,81 @@ class WidgetScreenshotTest {
         println("screenshot saved: widget_cover-360x700_refreshing_busy.png")
     }
 
+    /**
+     * Detail-sheet variants: dark theme, 1.3x font scale and landscape.
+     */
+    @Test
+    fun renderEventDetailVariantScreenshots() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val outDir = screenshotsDir()
+        outDir.mkdirs()
+        val (regular, bold) = screenshotFonts()
+        val annotated = detailCoordsAnnotated()
+        val target = annotated[0].item
+
+        // Landscape.
+        renderDetailScreenshot(
+            "event_detail_landscape.png", target, annotated, regular, bold,
+            widthPx = 1280, heightPx = 720,
+        )
+    }
+
+    private fun detailCoordsAnnotated(): List<ScheduleLogic.Annotated> {
+        val coords = ItineraryItem(
+            "s1", "tt", "겨울 여행", "호텔 체크인", WidgetFixtures.TODAY,
+            LocalTime.of(15, 0), "서울 호텔",
+            "https://home-lab.example.com/trips/tt/itinerary/s1",
+            address = "서울시 가상의로 12", lat = 37.5665, lng = 126.9780, mapUrl = null,
+        )
+        return ScheduleLogic.annotate(
+            ScheduleLogic.merge(listOf(coords), emptyList(), today = WidgetFixtures.TODAY),
+            WidgetFixtures.NOW,
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "night")
+    fun renderEventDetailDarkScreenshot() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val (regular, bold) = screenshotFonts()
+        val annotated = detailCoordsAnnotated()
+        renderDetailScreenshot(
+            "event_detail_dark.png", annotated[0].item, annotated, regular, bold,
+        )
+    }
+
+    @Test
+    fun renderEventDetailFont13Screenshot() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val (regular, bold) = screenshotFonts()
+        val annotated = detailCoordsAnnotated()
+        renderDetailScreenshot(
+            "event_detail_font13.png", annotated[0].item, annotated, regular, bold,
+            fontScale = 1.3f,
+        )
+    }
+
     private fun renderDetailScreenshot(
         fileName: String,
         target: com.deletehorizon.homewidget.pure.UnifiedScheduleItem,
         annotated: List<ScheduleLogic.Annotated>,
         regular: Typeface?,
         bold: Typeface?,
+        widthPx: Int = 720,
+        heightPx: Int = 1280,
+        fontScale: Float? = null,
     ) {
         val outDir = screenshotsDir()
         val intent = WidgetIntents.eventDetailIntent(context, target)
@@ -334,14 +403,26 @@ class WidgetScreenshotTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         val decor = activity.window.decorView
         if (regular != null) applyFont(decor, regular, bold)
+        if (fontScale != null) {
+            // Robolectric activity resources do not pick up a changed
+            // font scale after creation, so scale the inflated text sizes
+            // directly (dp paddings stay unchanged, as on a real device).
+            fun walk(v: View) {
+                if (v is TextView) {
+                    v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, v.textSize * fontScale)
+                }
+                if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(decor)
+        }
         decor.measure(
-            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
         )
-        decor.layout(0, 0, 720, 1280)
+        decor.layout(0, 0, widthPx, heightPx)
         activity.updateSheetHeight()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        drawActivityToPng(decor, 720, 1280, Bg.BUSY, File(outDir, fileName))
+        drawActivityToPng(decor, widthPx, heightPx, Bg.BUSY, File(outDir, fileName))
         controller.pause().stop().destroy()
     }
 

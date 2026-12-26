@@ -371,11 +371,11 @@ class ScheduleLogicTest {
         val annotated = ScheduleLogic.annotate(ScheduleLogic.merge(emptyList(), devices, today = today), now)
         val rows = ScheduleLogic.displayRows(annotated, today, maxItems = 3)
         assertEquals(6, rows.size)
-        assertEquals(ScheduleLogic.DisplayRow.DayHeader("오늘"), rows[0])
+        assertEquals(ScheduleLogic.DisplayRow.DayHeader("오늘", today), rows[0])
         assertEquals("치과", (rows[1] as ScheduleLogic.DisplayRow.Item).annotated.item.title)
         assertEquals("저녁 약속", (rows[2] as ScheduleLogic.DisplayRow.Item).annotated.item.title)
         // 2026-12-25 is a Friday; tomorrow's header carries date + relative label.
-        assertEquals(ScheduleLogic.DisplayRow.DayHeader("12/25 금 · 내일"), rows[3])
+        assertEquals(ScheduleLogic.DisplayRow.DayHeader("12/25 금 · 내일", LocalDate.of(2026, 12, 25)), rows[3])
         assertEquals("김포공항 출발", (rows[4] as ScheduleLogic.DisplayRow.Item).annotated.item.title)
         assertEquals(ScheduleLogic.DisplayRow.Overflow(1), rows[5])
     }
@@ -396,7 +396,7 @@ class ScheduleLogicTest {
             Instant.parse("2026-12-24T15:30:00Z"),
         )
         val rows = ScheduleLogic.displayRows(annotated, today, maxItems = 3)
-        assertEquals(ScheduleLogic.DisplayRow.DayHeader("오늘"), rows[0])
+        assertEquals(ScheduleLogic.DisplayRow.DayHeader("오늘", today), rows[0])
         assertEquals("야간 작업", (rows[1] as ScheduleLogic.DisplayRow.Item).annotated.item.title)
         assertEquals("오전 회의", (rows[2] as ScheduleLogic.DisplayRow.Item).annotated.item.title)
         assertEquals(3, rows.size)
@@ -517,7 +517,7 @@ class ScheduleLogicTest {
         }
         // Tightest useful budget shows today's header+item and an exact overflow.
         val rows = ScheduleLogic.displayRowsWithinHeight(annotated, today, 30.0, uniformHeights)
-        assertEquals(ScheduleLogic.DisplayRow.DayHeader("오늘"), rows[0])
+        assertEquals(ScheduleLogic.DisplayRow.DayHeader("오늘", today), rows[0])
         assertEquals("오늘1", (rows[1] as ScheduleLogic.DisplayRow.Item).annotated.item.title)
         assertEquals(ScheduleLogic.DisplayRow.Overflow(3), rows[2])
     }

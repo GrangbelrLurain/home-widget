@@ -109,14 +109,17 @@ object MapLinks {
         lat in NAVER_ROUTE_MIN_LAT..NAVER_ROUTE_MAX_LAT &&
             lng in NAVER_ROUTE_MIN_LNG..NAVER_ROUTE_MAX_LNG
 
-    /** True for strings that look like a link rather than a place (e.g. a video-meeting URL in a calendar location). */
+    /**
+     * True when the string is, or contains, a link rather than a plain place
+     * (e.g. a video-meeting URL in a calendar location, alone or mixed into
+     * place text such as "회의실 https://..."). Such text is still shown as
+     * the place, but never used as a map search query.
+     */
     fun isUrlLike(value: String?): Boolean {
         val t = value?.trim().orEmpty()
         if (t.isEmpty()) return false
-        val lower = t.lowercase()
-        if (lower.startsWith("www.")) return true
         if (t.contains("://")) return true
-        return false
+        return t.split(Regex("\\s+")).any { it.lowercase().startsWith("www.") }
     }
 
     /** Locale-independent coordinate spelling (always a dot decimal separator). */
@@ -151,13 +154,16 @@ object MapLinks {
     fun googleSearchUrl(query: String): String =
         "https://www.google.com/maps/search/?api=1&query=${encode(query)}"
 
-    fun naverRouteUrl(lat: Double, lng: Double, destinationName: String): String =
-        "nmap://route/car?dlat=${formatCoordinate(lat)}&dlng=${formatCoordinate(lng)}" +
-            "&dname=${encode(destinationName)}&appname=$NAVER_APPNAME"
+    fun naverRouteUrl(lat: Double, lng: Double, destinationName: String): String {
+        val dest = destinationName.trim()
+        val nameParam = if (dest.isEmpty()) "" else "&dname=${encode(dest)}"
+        return "nmap://route/car?dlat=${formatCoordinate(lat)}&dlng=${formatCoordinate(lng)}" +
+            "$nameParam&appname=$NAVER_APPNAME"
+    }
 
     fun googleRouteUrl(lat: Double, lng: Double): String =
         "https://www.google.com/maps/dir/?api=1&destination=" +
-            "${formatCoordinate(lat)},${formatCoordinate(lng)}"
+            encode("${formatCoordinate(lat)},${formatCoordinate(lng)}")
 
     fun plan(item: UnifiedScheduleItem): MapLinkPlan = plan(
         address = item.address,

@@ -16,4 +16,36 @@
         <item name="android:windowEnterAnimation">@anim/event_detail_enter</item>
         <item name="android:windowExitAnimation">@anim/event_detail_exit</item>
     </style>
+
+    <!-- Detail-sheet buttons: rounded filled/light/text variants with
+         ripple press feedback (no icons or logos, text labels only). -->
+    <style name="EventSheetButton" parent="Widget.AppCompat.Button">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <style name="EventSheetButtonFilled" parent="EventSheetButton">
+        <item name="android:background">@drawable/event_button_filled</item>
+        <item name="android:textColor">@color/event_button_filled_text</item>
+    </style>
+
+    <style name="EventSheetButtonSoft" parent="EventSheetButton">
+        <item name="android:background">@drawable/event_button_soft</item>
+        <item name="android:textColor">@color/event_button_soft_text</item>
+    </style>
+
+    <style name="EventSheetButtonText" parent="EventSheetButton">
+        <item name="android:background">@drawable/event_button_text</item>
+        <item name="android:textColor">@color/event_button_text_text</item>
+    </style>
+
+    <style name="EventSheetCloseButton" parent="EventSheetButton">
+        <item name="android:background">@drawable/event_button_text</item>
+        <item name="android:textColor">@color/event_button_close_text</item>
+        <item name="android:textSize">18sp</item>
+    </style>
 </resources>

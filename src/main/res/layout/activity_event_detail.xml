@@ -46,12 +46,13 @@
 
             <Button
                 android:id="@+id/button_close_detail"
+                style="@style/EventSheetCloseButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:contentDescription="닫기"
                 android:minHeight="48dp"
                 android:minWidth="48dp"
-                android:text="닫기" />
+                android:text="✕" />
         </LinearLayout>
 
         <ScrollView
@@ -165,41 +166,15 @@
                 </LinearLayout>
 
                 <LinearLayout
-                    android:id="@+id/row_map_buttons"
+                    android:id="@+id/row_route_buttons"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:orientation="horizontal">
 
                     <Button
-                        android:id="@+id/button_naver_map"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="8dp"
-                        android:layout_weight="1"
-                        android:maxLines="2"
-                        android:minHeight="48dp"
-                        android:visibility="gone" />
-
-                    <Button
-                        android:id="@+id/button_google_map"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:maxLines="2"
-                        android:minHeight="48dp"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/row_route_buttons"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <Button
                         android:id="@+id/button_naver_route"
+                        style="@style/EventSheetButtonFilled"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
@@ -210,6 +185,36 @@
 
                     <Button
                         android:id="@+id/button_google_route"
+                        style="@style/EventSheetButtonFilled"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:maxLines="2"
+                        android:minHeight="48dp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/row_map_buttons"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/button_naver_map"
+                        style="@style/EventSheetButtonSoft"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:maxLines="2"
+                        android:minHeight="48dp"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/button_google_map"
+                        style="@style/EventSheetButtonSoft"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -220,6 +225,7 @@
 
                 <Button
                     android:id="@+id/button_open_external"
+                    style="@style/EventSheetButtonText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
@@ -261,16 +267,6 @@
                 android:text="일정을 찾을 수 없어요"
                 android:textColor="@color/event_text_primary"
                 android:textSize="18sp" />
-
-            <Button
-                android:id="@+id/button_close_not_found"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:contentDescription="닫기"
-                android:minHeight="48dp"
-                android:minWidth="48dp"
-                android:text="닫기" />
         </LinearLayout>
 
         <LinearLayout
@@ -282,6 +278,7 @@
 
             <Button
                 android:id="@+id/button_prev_detail"
+                style="@style/EventSheetButtonSoft"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
@@ -293,24 +290,14 @@
 
             <Button
                 android:id="@+id/button_next_detail"
+                style="@style/EventSheetButtonSoft"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:contentDescription="다음 일정"
                 android:minHeight="48dp"
                 android:minWidth="48dp"
                 android:text="다음" />
-
-            <Button
-                android:id="@+id/button_close_detail_bottom"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:contentDescription="닫기"
-                android:minHeight="48dp"
-                android:minWidth="48dp"
-                android:text="닫기" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

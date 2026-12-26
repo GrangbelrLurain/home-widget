@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import com.deletehorizon.homewidget.pure.ScheduleLogic
+import com.deletehorizon.homewidget.pure.WidgetRequestCodes
 import java.time.Instant
 
 object WidgetUpdater {
@@ -39,7 +40,9 @@ object WidgetUpdater {
      */
     fun scheduleNextAlarm(context: Context, model: RenderModel) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val pending = WidgetIntents.broadcastPending(context, WidgetIntents.alarmIntent(context), 20_000)
+        val pending = WidgetIntents.broadcastPending(
+            context, WidgetIntents.alarmIntent(context), WidgetRequestCodes.EVENT_ALARM,
+        )
         val annotated = WidgetRenderer.mergedAnnotated(model)
         val boundary = ScheduleLogic.nextBoundaryInstant(
             annotated.map { it.item },
@@ -53,9 +56,34 @@ object WidgetUpdater {
         alarmManager.set(AlarmManager.RTC, boundary.toEpochMilli(), pending)
     }
 
+    /**
+     * One inexact alarm about 30s after a manual refresh starts, so the
+     * widget re-renders (and drops the progress indicator) even when the
+     * refresh worker died before finishing. Separate PendingIntent from
+     * the event-boundary alarm above; no exact-alarm permission needed.
+     */
+    fun scheduleRefreshExpiry(context: Context, triggerAt: Instant) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pending = WidgetIntents.broadcastPending(
+            context, WidgetIntents.refreshExpiryIntent(context), WidgetRequestCodes.REFRESH_EXPIRY,
+        )
+        alarmManager.set(AlarmManager.RTC, triggerAt.toEpochMilli(), pending)
+    }
+
+    fun cancelRefreshExpiry(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pending = WidgetIntents.broadcastPending(
+            context, WidgetIntents.refreshExpiryIntent(context), WidgetRequestCodes.REFRESH_EXPIRY,
+        )
+        alarmManager.cancel(pending)
+    }
+
     fun cancelAlarm(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val pending = WidgetIntents.broadcastPending(context, WidgetIntents.alarmIntent(context), 20_000)
+        val pending = WidgetIntents.broadcastPending(
+            context, WidgetIntents.alarmIntent(context), WidgetRequestCodes.EVENT_ALARM,
+        )
         alarmManager.cancel(pending)
+        cancelRefreshExpiry(context)
     }
 }

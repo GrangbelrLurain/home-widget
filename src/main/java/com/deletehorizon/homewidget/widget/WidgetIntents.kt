@@ -11,7 +11,6 @@ import com.deletehorizon.homewidget.pure.CalendarInsert
 import com.deletehorizon.homewidget.pure.ScheduleLogic
 import com.deletehorizon.homewidget.pure.ScheduleSource
 import com.deletehorizon.homewidget.pure.UnifiedScheduleItem
-import com.deletehorizon.homewidget.pure.todayInKst
 import com.deletehorizon.homewidget.ui.AllAppsActivity
 import com.deletehorizon.homewidget.ui.EventDetailActivity
 import java.time.Instant
@@ -21,6 +20,7 @@ object WidgetIntents {
 
     const val ACTION_REFRESH = "com.deletehorizon.homewidget.ACTION_REFRESH_WIDGET"
     const val ACTION_EVENT_ALARM = "com.deletehorizon.homewidget.ACTION_EVENT_ALARM"
+    const val ACTION_REFRESH_EXPIRY = "com.deletehorizon.homewidget.ACTION_REFRESH_EXPIRY"
 
     private fun activityPending(context: Context, intent: Intent, requestCode: Int): PendingIntent =
         PendingIntent.getActivity(
@@ -38,23 +38,45 @@ object WidgetIntents {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    /** Date-line tap: insert a new event starting on the tapped date (today). */
+    /** Main date-line tap: open the calendar app at today (1.5.0 behaviour). */
+    fun calendarIntent(context: Context, now: Instant = Instant.now()): Intent {
+        val view = Intent(Intent.ACTION_VIEW).apply {
+            data = Uri.parse("content://com.android.calendar/time/${now.toEpochMilli()}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (context.packageManager.resolveActivity(view, 0) != null) return view
+        for (pkg in listOf("com.google.android.calendar", "com.android.calendar", "com.samsung.android.calendar")) {
+            context.packageManager.getLaunchIntentForPackage(pkg)?.let { return it }
+        }
+        return view
+    }
+
+    /**
+     * Schedule day-header tap: insert a new event starting on that header's
+     * date. The date is appended to the data URI (with the events dir type
+     * set explicitly) because extras do not distinguish PendingIntents:
+     * each date's tap is a different PendingIntent even at the same
+     * request code.
+     */
     fun addEventIntent(
         date: LocalDate,
         now: Instant = Instant.now(),
     ): Intent {
         val range = CalendarInsert.rangeFor(date, now)
+        val dataUri = CalendarContract.Events.CONTENT_URI.buildUpon()
+            .appendPath(date.toString())
+            .build()
         return Intent(Intent.ACTION_INSERT).apply {
-            data = CalendarContract.Events.CONTENT_URI
+            setDataAndType(dataUri, "vnd.android.cursor.dir/event")
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, range.start.toEpochMilli())
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, range.end.toEpochMilli())
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
 
-    /** [addEventIntent] for today, or null when no app handles inserting events. */
-    fun addEventIntentOrNull(context: Context, now: Instant = Instant.now()): Intent? {
-        val intent = addEventIntent(todayInKst(now), now)
+    /** [addEventIntent] for [date], or null when no app handles inserting events. */
+    fun addEventIntentOrNull(context: Context, date: LocalDate, now: Instant = Instant.now()): Intent? {
+        val intent = addEventIntent(date, now)
         return intent.takeIf { context.packageManager.resolveActivity(it, 0) != null }
     }
 
@@ -159,6 +181,12 @@ object WidgetIntents {
     fun alarmIntent(context: Context): Intent =
         Intent(context, HomeWidgetProvider::class.java).apply {
             action = ACTION_EVENT_ALARM
+        }
+
+    /** One-shot broadcast that re-renders the widget after the refresh marker expires. */
+    fun refreshExpiryIntent(context: Context): Intent =
+        Intent(context, HomeWidgetProvider::class.java).apply {
+            action = ACTION_REFRESH_EXPIRY
         }
 
     fun activityOrNull(context: Context, intent: Intent?, requestCode: Int): PendingIntent? =
