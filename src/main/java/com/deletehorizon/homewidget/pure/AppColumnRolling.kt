@@ -42,9 +42,9 @@ object AppColumnRolling {
     const val MAX_RESPONSIVE_PARCEL_BYTES = 900_000
 
     /**
-     * Bitmap-memory budget, checked separately via
-     * RemoteViews.estimateMemoryUsage() (shared bitmaps land there even
-     * when the parcel only carries a shared-memory reference).
+     * Bitmap-memory budget: the summed byteCount of the unique bitmaps
+     * actually inserted (shared across laps and size entries), checked
+     * separately from the parcel size.
      */
     const val MAX_BITMAP_MEMORY_BYTES = 3_000_000
 
@@ -68,11 +68,16 @@ object AppColumnRolling {
         Budget(minRepeats = 1, targetCells = 0, iconSizeDp = 24),
     )
 
-    /** Whole laps to build for [budget]; zero apps build no items. */
-    fun repeatCount(appCount: Int, budget: Budget): Int {
+    /**
+     * Whole laps to build for one entry: a single lap when every app
+     * fits that entry's visible cells, otherwise [budget]'s rolled laps.
+     * Zero apps (and the 0/0 probe budget) build no items.
+     */
+    fun repeatCount(appCount: Int, visibleCells: Int, budget: Budget): Int {
         if (appCount <= 0) return 0
-        // Probe-only budget (0/0): measure an empty column.
+        // Probe-only budget (0,0): measure an empty column.
         if (budget.minRepeats <= 0 && budget.targetCells <= 0) return 0
+        if (visibleCells > 0 && appCount <= visibleCells) return 1
         val byTarget = if (budget.targetCells > 0) {
             (budget.targetCells + appCount - 1) / appCount
         } else {
@@ -81,8 +86,8 @@ object AppColumnRolling {
         return maxOf(budget.minRepeats, byTarget)
     }
 
-    fun totalCells(appCount: Int, budget: Budget): Int =
-        appCount * repeatCount(appCount, budget)
+    fun totalCells(appCount: Int, visibleCells: Int, budget: Budget): Int =
+        appCount * repeatCount(appCount, visibleCells, budget)
 
     /**
      * Initial scroll start: the first lap boundary at or past
@@ -148,4 +153,82 @@ object AppColumnRolling {
 
     fun shouldResetScroll(previousSignature: String?, currentSignature: String): Boolean =
         previousSignature != currentSignature
+
+    /** One responsive entry as the column selector sees it. */
+    data class EntryCandidate(
+        val widthDp: Double,
+        val heightDp: Double,
+        val visibleCells: Int,
+        val columnVisible: Boolean,
+    )
+
+    /**
+     * Chosen column configuration: the entry set and budget step to build,
+     * the per-entry lap counts they imply, and the parcel/bitmap estimates
+     * behind the choice.
+     */
+    data class ColumnChoice(
+        val budget: Budget,
+        val budgetIndex: Int,
+        val entrySetIndex: Int,
+        val lapsPerEntry: List<Int>,
+        val estimatedParcelBytes: Int,
+        val estimatedBitmapBytes: Int,
+    )
+
+    /**
+     * Pure step selection. Inputs are probe measurements (empty-widget
+     * parcel size over [emptyEntryCount] entries, marginal per-item
+     * overhead, per-app bitmap parcel share at 40dp) plus the entry sets
+     * richest-first. Returns the first candidate (entry set, then budget
+     * step) whose estimates fit both budgets, or the leanest candidate
+     * when none fits - laps for visible entries are always at least 1
+     * while apps are registered, so selection never drops the list.
+     */
+    fun chooseColumn(
+        entrySets: List<List<EntryCandidate>>,
+        appCount: Int,
+        emptyBytes: Int,
+        emptyEntryCount: Int,
+        itemOverheadBytes: Int,
+        bitmapParcelPerApp40: Int,
+        density: Float,
+    ): ColumnChoice {
+        val entryCount = emptyEntryCount.coerceAtLeast(1)
+        fun lapsFor(entries: List<EntryCandidate>, budget: Budget): List<Int> =
+            entries.map { entry ->
+                if (!entry.columnVisible) 0 else repeatCount(appCount, entry.visibleCells, budget)
+            }
+        fun estimates(
+            entries: List<EntryCandidate>,
+            budget: Budget,
+        ): Triple<Int, Int, List<Int>> {
+            val laps = lapsFor(entries, budget)
+            val base = (emptyBytes.toLong() * entries.size / entryCount).toInt()
+            val iconScale = (budget.iconSizeDp / 40.0).let { it * it }
+            val bitmapParcel = (appCount * maxOf(64.0, bitmapParcelPerApp40 * iconScale)).toInt()
+            val items = laps.sum() * appCount
+            val parcelEst = base + bitmapParcel + items * itemOverheadBytes
+            val iconPx = (budget.iconSizeDp * density).toInt().coerceAtLeast(1)
+            val bitmapMemEst = appCount * iconPx * iconPx * 4
+            return Triple(parcelEst, bitmapMemEst, laps)
+        }
+        entrySets.forEachIndexed { setIndex, entries ->
+            BUDGET_STEPS.forEachIndexed { budgetIndex, budget ->
+                val (parcelEst, bitmapMemEst, laps) = estimates(entries, budget)
+                if (parcelEst <= MAX_RESPONSIVE_PARCEL_BYTES &&
+                    bitmapMemEst <= MAX_BITMAP_MEMORY_BYTES
+                ) {
+                    return ColumnChoice(budget, budgetIndex, setIndex, laps, parcelEst, bitmapMemEst)
+                }
+            }
+        }
+        // Nothing fits the estimates: take the leanest candidate as-is.
+        val lastSet = entrySets.lastIndex
+        val lastBudget = BUDGET_STEPS.lastIndex
+        val (parcelEst, bitmapMemEst, laps) = estimates(entrySets[lastSet], BUDGET_STEPS[lastBudget])
+        return ColumnChoice(
+            BUDGET_STEPS[lastBudget], lastBudget, lastSet, laps, parcelEst, bitmapMemEst,
+        )
+    }
 }

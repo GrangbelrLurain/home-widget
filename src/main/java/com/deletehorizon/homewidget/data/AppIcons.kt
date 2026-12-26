@@ -173,40 +173,75 @@ object AppIcons {
     )
 
     /**
-     * Resolves one shortcut for one widget render with a single package
-     * query: installed/enabled check, lastUpdateTime and label all come
-     * from that one PackageInfo, and the icon is loaded (or cache-hit) at
-     * [iconPx] exactly once. Null when the app is missing, disabled, its
-     * launcher activity is gone, or the icon cannot be drawn. Callers
-     * scale the returned bitmap in memory for smaller icon sizes instead
-     * of querying or caching per size.
+     * Resolves one shortcut for one widget render: one small
+     * getPackageInfo(pkg, 0) for lastUpdateTime plus one
+     * getActivityInfo(component, 0) for enabled/label (never
+     * GET_ACTIVITIES, which hauls every activity of large packages over
+     * Binder). The icon is loaded (or cache-hit) at [iconPx] exactly
+     * once; callers scale it in memory for smaller sizes.
+     *
+     * Only NameNotFoundException means "deleted": it evicts the cache
+     * and returns null. Any other (transient) failure keeps the app
+     * visible through its cached icon when one exists, and only hides
+     * it for this render when nothing is cached.
      */
     @Synchronized
     fun resolveIcon(context: Context, component: ComponentName, iconPx: Int): ResolvedIcon? {
         val pm = context.packageManager
-        val packageInfo = try {
-            @Suppress("DEPRECATION")
-            pm.getPackageInfo(component.packageName, PackageManager.GET_ACTIVITIES)
-        } catch (_: Exception) {
-            evictLocked(component.flattenToString())
+        val flat = component.flattenToString()
+        fun cachedFallback(): ResolvedIcon? =
+            cachedBitmapLocked(component, iconPx, null)
+                ?.let { ResolvedIcon(component, fallbackLabel(component), it) }
+        val lastUpdate: Long? = try {
+            pm.getPackageInfo(component.packageName, 0).lastUpdateTime
+        } catch (_: PackageManager.NameNotFoundException) {
+            evictLocked(flat)
             return null
+        } catch (_: Exception) {
+            null
         }
-        val activity = packageInfo.activities?.firstOrNull { info ->
-            info.packageName == component.packageName && info.name == component.className
+        val activity = try {
+            pm.getActivityInfo(component, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            evictLocked(flat)
+            return null
+        } catch (_: Exception) {
+            null
         }
-        if (activity == null || !activity.enabled) {
-            evictLocked(component.flattenToString())
+        if (activity == null) {
+            return cachedFallback()
+        }
+        // isEnabled() covers both the activity and the whole application.
+        if (!activity.isEnabled()) {
+            evictLocked(flat)
             return null
         }
         val label = runCatching { activity.loadLabel(pm).toString() }
             .getOrDefault("").ifBlank { fallbackLabel(component) }
-        val key = cacheKey(component, packageInfo.lastUpdateTime, iconPx)
-        val bitmap = widgetCache[key] ?: run {
-            val loaded = loadBitmap(context, component, iconPx) ?: return null
-            putCacheLocked(key, loaded)
+        val bitmap = cachedBitmapLocked(component, iconPx, lastUpdate) ?: run {
+            val loaded = loadBitmap(context, component, iconPx) ?: return cachedFallback()
+            // Cache under the known lastUpdateTime, or 0 when that query
+            // failed transiently (a later exact key supersedes it).
+            putCacheLocked(cacheKey(component, lastUpdate ?: 0L, iconPx), loaded)
             loaded
         }
         return ResolvedIcon(component, label, bitmap)
+    }
+
+    @Synchronized
+    private fun cachedBitmapLocked(
+        component: ComponentName,
+        iconPx: Int,
+        lastUpdateTime: Long?,
+    ): Bitmap? {
+        if (lastUpdateTime != null) {
+            widgetCache[cacheKey(component, lastUpdateTime, iconPx)]?.let { return it }
+        }
+        val prefix = component.flattenToString() + "@"
+        val suffix = "@$iconPx"
+        return widgetCache.entries
+            .firstOrNull { it.key.startsWith(prefix) && it.key.endsWith(suffix) }
+            ?.value
     }
 
     /**

@@ -104,7 +104,9 @@ object LayoutModel {
             SizeEntry(110.0, 55.0),
             SizeEntry(300.0, 200.0),
             SizeEntry(300.0, 800.0),
-            SizeEntry(600.0, 800.0),
+            // 600x550 (not 600x800) so a 750x700 unfolded widget still
+            // resolves to an unfolded entry in the leanest fallback set.
+            SizeEntry(600.0, 550.0),
         ),
     )
 

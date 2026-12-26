@@ -22,12 +22,24 @@ object WidgetUpdater {
         if (ids.isEmpty()) return
         val model = WidgetRenderer.buildModel(context, now)
         val manager = AppWidgetManager.getInstance(context)
-        for (id in ids) {
+        // One widget's failure must not block the others or the alarm.
+        runWidgetUpdates(ids) { id ->
             applyUpdate(context, id, manager) {
                 WidgetRenderer.responsiveRemoteViews(context, model, id)
             }
         }
         scheduleNextAlarm(context, model)
+    }
+
+    /** Runs [block] per widget id, isolating per-widget failures. */
+    internal fun runWidgetUpdates(ids: IntArray, block: (Int) -> Unit) {
+        for (id in ids) {
+            try {
+                block(id)
+            } catch (_: Exception) {
+                // Skip this widget; the rest and the alarm still proceed.
+            }
+        }
     }
 
     fun updateWidget(context: Context, widgetId: Int, now: Instant = Instant.now()) {

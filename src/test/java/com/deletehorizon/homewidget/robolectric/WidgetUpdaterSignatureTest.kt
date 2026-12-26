@@ -9,6 +9,7 @@ import com.deletehorizon.homewidget.widget.BootReceiver
 import com.deletehorizon.homewidget.widget.HomeWidgetProvider
 import com.deletehorizon.homewidget.widget.WidgetRenderer
 import com.deletehorizon.homewidget.widget.WidgetUpdater
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -106,6 +107,42 @@ class WidgetUpdaterSignatureTest {
         store.saveSignature(key, "sig")
         BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
         assertNull(store.lastSignature(key))
+    }
+
+    @Test
+    fun hidingColumnOrRemovingAllAppsDeletesSignatureAfterSuccess() {
+        val manager = AppWidgetManager.getInstance(context)
+        WidgetUpdater.applyBuiltUpdate(
+            context, 31, WidgetRenderer.responsiveRemoteViews(context, model(), widgetId = 31),
+        ) { manager.updateAppWidget(31, it) }
+        assertNotNull(store.lastSignature(key))
+        // Toggle the column off: a successful update deletes the signature.
+        val off = model().copy(prefs = model().prefs.copy(showAppShortcuts = false))
+        WidgetUpdater.applyBuiltUpdate(
+            context, 31, WidgetRenderer.responsiveRemoteViews(context, off, widgetId = 31),
+        ) { manager.updateAppWidget(31, it) }
+        assertNull(store.lastSignature(key))
+        // Back on: signature is saved again.
+        WidgetUpdater.applyBuiltUpdate(
+            context, 31, WidgetRenderer.responsiveRemoteViews(context, model(), widgetId = 31),
+        ) { manager.updateAppWidget(31, it) }
+        assertNotNull(store.lastSignature(key))
+        // Zero apps: signature deleted again.
+        val none = model().copy(prefs = model().prefs.copy(appShortcutComponents = emptyList()))
+        WidgetUpdater.applyBuiltUpdate(
+            context, 31, WidgetRenderer.responsiveRemoteViews(context, none, widgetId = 31),
+        ) { manager.updateAppWidget(31, it) }
+        assertNull(store.lastSignature(key))
+    }
+
+    @Test
+    fun oneWidgetFailureDoesNotBlockOthers() {
+        val ran = mutableListOf<Int>()
+        WidgetUpdater.runWidgetUpdates(intArrayOf(1, 2, 3)) { id ->
+            ran += id
+            if (id == 2) throw RuntimeException("simulated failure")
+        }
+        assertEquals(listOf(1, 2, 3), ran)
     }
 
     @Test

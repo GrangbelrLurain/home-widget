@@ -12,23 +12,28 @@ class AppColumnRollingTest {
 
     @Test
     fun noAppsAndProbeBudgetBuildNothing() {
-        assertEquals(0, AppColumnRolling.repeatCount(0, AppColumnRolling.BUDGET_STEPS.first()))
-        assertEquals(0, AppColumnRolling.totalCells(0, AppColumnRolling.BUDGET_STEPS.first()))
-        assertEquals(0, AppColumnRolling.repeatCount(30, budget(0, 0, 40)))
+        val rich = AppColumnRolling.BUDGET_STEPS.first()
+        assertEquals(0, AppColumnRolling.repeatCount(0, 12, rich))
+        assertEquals(0, AppColumnRolling.totalCells(0, 12, rich))
+        assertEquals(0, AppColumnRolling.repeatCount(30, 12, budget(0, 0, 40)))
     }
 
     @Test
-    fun richestStepReachesAboutTargetInWholeLaps() {
+    fun fitsOnScreenIsOneLapOtherwiseRichestStepRollsToTarget() {
         val rich = AppColumnRolling.BUDGET_STEPS.first()
-        // 7 apps: ceil(120/7)=18 laps (126 cells); 15 -> 8 laps; 30 -> 4; 100 -> min 3.
-        assertEquals(18, AppColumnRolling.repeatCount(7, rich))
-        assertEquals(8, AppColumnRolling.repeatCount(15, rich))
-        assertEquals(4, AppColumnRolling.repeatCount(30, rich))
-        assertEquals(3, AppColumnRolling.repeatCount(100, rich))
-        assertEquals(126, AppColumnRolling.totalCells(7, rich))
-        assertEquals(300, AppColumnRolling.totalCells(100, rich))
-        // Even a single app rolls to the target as whole laps.
-        assertEquals(120, AppColumnRolling.repeatCount(1, rich))
+        // Per entry: apps that fit the visible cells stay at one lap.
+        assertEquals(1, AppColumnRolling.repeatCount(7, 12, rich))
+        assertEquals(1, AppColumnRolling.repeatCount(12, 12, rich))
+        assertEquals(1, AppColumnRolling.repeatCount(6, 15, rich))
+        // Overflowing entries roll: 7 in 3 cells -> ceil(120/7)=18 laps;
+        // 15 in 12 -> 8 laps; 30 -> 4; 100 -> min 3.
+        assertEquals(18, AppColumnRolling.repeatCount(7, 3, rich))
+        assertEquals(8, AppColumnRolling.repeatCount(15, 12, rich))
+        assertEquals(4, AppColumnRolling.repeatCount(30, 12, rich))
+        assertEquals(3, AppColumnRolling.repeatCount(100, 12, rich))
+        assertEquals(126, AppColumnRolling.totalCells(7, 3, rich))
+        assertEquals(300, AppColumnRolling.totalCells(100, 12, rich))
+        assertEquals(120, AppColumnRolling.repeatCount(1, 0, rich))
     }
 
     @Test
@@ -40,7 +45,7 @@ class AppColumnRollingTest {
         assertTrue(steps.zipWithNext().all { (a, b) -> b.iconSizeDp <= a.iconSizeDp })
         assertTrue(steps.all { it.iconSizeDp >= AppColumnRolling.ICON_SIZE_MIN_DP })
         // Cell counts are non-increasing along the ladder for a mid-size list.
-        val cells = steps.map { AppColumnRolling.totalCells(30, it) }
+        val cells = steps.map { AppColumnRolling.totalCells(30, 12, it) }
         assertEquals(listOf(120, 90, 90, 30, 30, 30), cells)
         // Icons only shrink after the single-lap step is reached.
         val firstReducedIcon = steps.indexOfFirst { it.iconSizeDp < 40 }
@@ -108,6 +113,150 @@ class AppColumnRollingTest {
         assertFalse(base == sig(apps, widgetId = 8))
         assertFalse(base == sig(apps, h = 840.0))
         assertFalse(base == sig(emptyList()))
+    }
+
+    // ---- chooseColumn: pure step selection ----
+
+    private fun entryCandidates(sizes: List<Pair<Double, Double>>): List<AppColumnRolling.EntryCandidate> =
+        sizes.map { (w, h) ->
+            val plan = LayoutModel.appColumnPlan(
+                LayoutModel.AppColumnInput(w, h, marginDp = 20, enabled = true),
+            )
+            AppColumnRolling.EntryCandidate(w, h, plan.visibleCells, plan.visible)
+        }
+
+    private val twoSizes = entryCandidates(listOf(360.0 to 700.0, 750.0 to 700.0))
+
+    private fun assertSelectionCriteria(
+        choice: AppColumnRolling.ColumnChoice,
+        appCount: Int,
+        entries: List<AppColumnRolling.EntryCandidate>,
+    ) {
+        assertEquals(entries.size, choice.lapsPerEntry.size)
+        entries.forEachIndexed { i, entry ->
+            if (!entry.columnVisible) {
+                assertEquals(0, choice.lapsPerEntry[i])
+            } else if (appCount <= entry.visibleCells) {
+                assertEquals("entry=$entry apps=$appCount", 1, choice.lapsPerEntry[i])
+            } else if (appCount < 100) {
+                assertTrue(
+                    "apps=$appCount entry=$entry laps=${choice.lapsPerEntry[i]}",
+                    choice.lapsPerEntry[i] >= 3,
+                )
+                assertTrue(
+                    "apps=$appCount entry=$entry icon=${choice.budget.iconSizeDp}",
+                    choice.budget.iconSizeDp >= 32,
+                )
+            } else {
+                assertTrue(
+                    "apps=$appCount entry=$entry laps=${choice.lapsPerEntry[i]}",
+                    choice.lapsPerEntry[i] >= 1,
+                )
+                assertTrue(
+                    "apps=$appCount entry=$entry icon=${choice.budget.iconSizeDp}",
+                    choice.budget.iconSizeDp >= 24,
+                )
+            }
+        }
+        assertTrue(
+            "parcel est=${choice.estimatedParcelBytes}",
+            choice.estimatedParcelBytes <= AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES,
+        )
+        assertTrue(
+            "bitmap est=${choice.estimatedBitmapBytes}",
+            choice.estimatedBitmapBytes <= AppColumnRolling.MAX_BITMAP_MEMORY_BYTES,
+        )
+    }
+
+    @Test
+    fun chooseColumnOnDeviceSharedParcelMeetsCriteriaAtHighDensities() {
+        // Device-like probes: bitmaps parcel as shared references (~200B
+        // per app at 40dp), marginal item overhead 800B, empty 2-entry
+        // widget 62,478B. Bitmap memory uses real density values.
+        for (density in listOf(2.625f, 3.0f)) {
+            for (count in listOf(7, 15, 30, 100)) {
+                val choice = AppColumnRolling.chooseColumn(
+                    entrySets = listOf(twoSizes),
+                    appCount = count,
+                    emptyBytes = 62_478,
+                    emptyEntryCount = 2,
+                    itemOverheadBytes = 800,
+                    bitmapParcelPerApp40 = 200,
+                    density = density,
+                )
+                assertSelectionCriteria(choice, count, twoSizes)
+            }
+        }
+    }
+
+    @Test
+    fun chooseColumnInlineBitmapsStepDownSafelyWithoutDroppingApps() {
+        // Inline parcel encoding at density 3.0: 40dp bitmap is 57,600B.
+        // Selection must step down (to 24dp / 1 lap) yet keep every app.
+        val choice30 = AppColumnRolling.chooseColumn(
+            entrySets = listOf(twoSizes),
+            appCount = 30,
+            emptyBytes = 62_478,
+            emptyEntryCount = 2,
+            itemOverheadBytes = 800,
+            bitmapParcelPerApp40 = 57_600,
+            density = 3.0f,
+        )
+        assertEquals(listOf(1, 1), choice30.lapsPerEntry)
+        assertEquals(24, choice30.budget.iconSizeDp)
+        // chosen within the parcel budget at the leanest step
+        assertTrue(choice30.estimatedParcelBytes <= AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES)
+        val choice100 = AppColumnRolling.chooseColumn(
+            entrySets = listOf(twoSizes),
+            appCount = 100,
+            emptyBytes = 62_478,
+            emptyEntryCount = 2,
+            itemOverheadBytes = 800,
+            bitmapParcelPerApp40 = 57_600,
+            density = 3.0f,
+        )
+        // Even when no candidate fits, the leanest is returned with all
+        // apps present (1 lap), never an empty list.
+        assertEquals(listOf(1, 1), choice100.lapsPerEntry)
+        assertEquals(24, choice100.budget.iconSizeDp)
+    }
+
+    @Test
+    fun chooseColumnFallbackReducesEntrySetBeforeDroppingAnything() {
+        val sets = LayoutModel.fallbackEntrySubsets.map { entries ->
+            entryCandidates(entries.map { it.widthDp to it.heightDp })
+        }
+        val choice = AppColumnRolling.chooseColumn(
+            entrySets = sets,
+            appCount = 100,
+            emptyBytes = 244_204,
+            emptyEntryCount = 13,
+            itemOverheadBytes = 800,
+            bitmapParcelPerApp40 = 200,
+            density = 3.0f,
+        )
+        assertTrue(
+            "entrySetIndex=${choice.entrySetIndex}",
+            choice.entrySetIndex >= 1,
+        )
+        val chosenEntries = sets[choice.entrySetIndex]
+        assertSelectionCriteria(choice, 100, chosenEntries)
+    }
+
+    @Test
+    fun chooseColumnWithNoAppsBuildsNothing() {
+        val choice = AppColumnRolling.chooseColumn(
+            entrySets = listOf(twoSizes),
+            appCount = 0,
+            emptyBytes = 62_478,
+            emptyEntryCount = 2,
+            itemOverheadBytes = 800,
+            bitmapParcelPerApp40 = 200,
+            density = 3.0f,
+        )
+        assertEquals(listOf(0, 0), choice.lapsPerEntry)
+        assertEquals(0, choice.entrySetIndex)
+        assertEquals(0, choice.budgetIndex)
     }
 
     @Test

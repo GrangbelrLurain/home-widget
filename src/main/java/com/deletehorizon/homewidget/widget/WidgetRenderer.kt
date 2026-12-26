@@ -123,25 +123,37 @@ object WidgetRenderer {
      */
     private val pendingSignatures = mutableMapOf<String, String>()
 
+    /** Keys whose stored signatures must be deleted after a successful update. */
+    private val pendingRemovals = mutableSetOf<String>()
+
     internal fun commitColumnSignatures(context: Context, widgetId: Int) {
         val prefix = "$widgetId@"
         val drained = synchronized(pendingSignatures) {
             val mine = pendingSignatures.keys.filter { it.startsWith(prefix) }
                 .associateWith { pendingSignatures.getValue(it) }
             mine.keys.forEach { pendingSignatures.remove(it) }
-            mine
+            val removals = pendingRemovals.filter { it.startsWith(prefix) }.toSet()
+            pendingRemovals.removeAll(removals)
+            mine to removals
         }
-        if (drained.isEmpty()) return
+        if (drained.first.isEmpty() && drained.second.isEmpty()) return
         val store = AppColumnStateStore(context)
-        drained.forEach { (key, signature) -> store.saveSignature(key, signature) }
+        drained.first.forEach { (key, signature) -> store.saveSignature(key, signature) }
+        drained.second.forEach { store.remove(it) }
     }
 
-    private fun replacePendingSignatures(widgetId: Int, signatures: Map<String, String>) {
+    private fun replacePendingSignatures(
+        widgetId: Int,
+        signatures: Map<String, String>,
+        removals: Set<String>,
+    ) {
         val prefix = "$widgetId@"
         synchronized(pendingSignatures) {
             pendingSignatures.keys.filter { it.startsWith(prefix) }
                 .forEach { pendingSignatures.remove(it) }
+            pendingRemovals.removeAll { it.startsWith(prefix) }
             pendingSignatures.putAll(signatures)
+            pendingRemovals.addAll(removals)
         }
     }
 
@@ -177,11 +189,6 @@ object WidgetRenderer {
         }
     }
 
-    /** Bitmap memory estimate (hidden API via reflection; 0 when unavailable). */
-    private fun bitmapMemoryBytes(rv: RemoteViews): Int = runCatching {
-        RemoteViews::class.java.getMethod("estimateMemoryUsage").invoke(rv) as Int
-    }.getOrDefault(0)
-
     /** Icons for this build: the shared 40dp bitmaps, scaled in memory when smaller. */
     private fun scaledIcons(
         resolved: List<AppIcons.ResolvedIcon>,
@@ -209,11 +216,9 @@ object WidgetRenderer {
         resolved: List<AppIcons.ResolvedIcon>,
         density: Float,
         store: AppColumnStateStore,
-    ): Pair<HashMap<SizeF, RemoteViews>, List<ColumnEntryPlan>> {
+    ): Triple<HashMap<SizeF, RemoteViews>, List<ColumnEntryPlan>, Int> {
         val icons = scaledIcons(resolved, config.budget.iconSizeDp, density)
         val components = resolved.map { it.component.flattenToString() }
-        val repeats = AppColumnRolling.repeatCount(resolved.size, config.budget)
-        val totalCells = repeats * resolved.size
         val plans = config.entries.map { entry ->
             val spec = LayoutModel.specForSize(entry.widthDp, entry.heightDp)
             val plan = LayoutModel.appColumnPlan(
@@ -224,6 +229,12 @@ object WidgetRenderer {
                     enabled = model.prefs.showAppShortcuts,
                 ),
             )
+            // Laps are decided per entry: fitting lists stay single-lap
+            // here even when another entry rolls.
+            val repeats = AppColumnRolling.repeatCount(
+                resolved.size, plan.visibleCells, config.budget,
+            )
+            val totalCells = repeats * resolved.size
             val key = AppColumnStateStore.key(widgetId, spec.widthDp, spec.heightDp)
             val signature = AppColumnRolling.signature(
                 widgetId, spec.widthDp, spec.heightDp,
@@ -246,18 +257,11 @@ object WidgetRenderer {
                     plan.scrollTarget, resolved, icons,
                 )
         }
-        return map to plans
+        // Unique bitmaps actually inserted (shared across laps and size
+        // entries): their total byteCount is the bitmap-memory figure.
+        val bitmapBytes = icons.values.sumOf { it.byteCount }
+        return Triple(map, plans, bitmapBytes)
     }
-
-    private fun entryIsColumnVisible(model: RenderModel, entry: SizeEntry): Boolean =
-        LayoutModel.appColumnPlan(
-            LayoutModel.AppColumnInput(
-                widthDp = entry.widthDp,
-                heightDp = entry.heightDp,
-                marginDp = model.prefs.marginDp,
-                enabled = model.prefs.showAppShortcuts,
-            ),
-        ).visible
 
     /**
      * Builds the responsive map for [entrySets] (richest first): measures
@@ -280,71 +284,100 @@ object WidgetRenderer {
             AppColumnRolling.BUDGET_STEPS.map { ColumnConfig(it, entries) }
         }
         // One empty-widget measurement (fullest entry set) for the base size.
-        val (emptyRv, _) = buildMap(
+        val (emptyRv, _, _) = buildMap(
             context, model, widgetId,
             ColumnConfig(probeBudget, entrySets.first()), resolved, density, store,
         )
         val emptyBytes = parcelDataSize(RemoteViews(emptyRv))
         val emptyEntryCount = entrySets.first().size.coerceAtLeast(1)
-        // One probe item at 40dp: split into per-item overhead and the
-        // per-app bitmap parcel share at 40dp.
+        // Probe collections at 40dp separate the costs on any platform
+        // encoding (inline pixels or shared-memory references): the
+        // marginal item overhead is (2 items - 1 item) without bitmaps,
+        // and the per-app bitmap parcel share is (1 with - 1 without).
         var itemOverhead = 0
         var bitmapParcelAt40 = 0
         if (resolved.isNotEmpty()) {
             val first = resolved.first()
-            val probeItem = RemoteViews(context.packageName, R.layout.widget_app_shortcut_item)
-            probeItem.setImageViewBitmap(R.id.app_shortcut_item_icon, first.bitmap)
-            probeItem.setContentDescription(R.id.app_shortcut_item_icon, first.label)
-            probeItem.setOnClickFillInIntent(
-                R.id.app_shortcut_item_icon,
-                WidgetIntents.appShortcutFillInIntent(first.component),
-            )
-            val probeBytes = parcelDataSize(probeItem)
-            itemOverhead = maxOf(50, probeBytes - first.bitmap.byteCount)
-            bitmapParcelAt40 = maxOf(64, probeBytes - itemOverhead)
+            fun probeCollection(bitmaps: List<android.graphics.Bitmap?>): Int {
+                val items = RemoteViews.RemoteCollectionItems.Builder()
+                    .setHasStableIds(true)
+                    .setViewTypeCount(1)
+                bitmaps.forEachIndexed { index, bitmap ->
+                    val itemRv = RemoteViews(
+                        context.packageName, R.layout.widget_app_shortcut_item,
+                    )
+                    if (bitmap != null) {
+                        itemRv.setImageViewBitmap(R.id.app_shortcut_item_icon, bitmap)
+                    }
+                    itemRv.setContentDescription(R.id.app_shortcut_item_icon, first.label)
+                    itemRv.setOnClickFillInIntent(
+                        R.id.app_shortcut_item_icon,
+                        WidgetIntents.appShortcutFillInIntent(first.component),
+                    )
+                    items.addItem(index.toLong(), itemRv)
+                }
+                val wrapper = RemoteViews(context.packageName, R.layout.widget_cover)
+                wrapper.setRemoteAdapter(R.id.app_shortcut_list, items.build())
+                return parcelDataSize(wrapper)
+            }
+            val oneWithout = probeCollection(listOf(null))
+            val twoWithout = probeCollection(listOf(null, null))
+            val oneWith = probeCollection(listOf(first.bitmap))
+            itemOverhead = maxOf(50, twoWithout - oneWithout)
+            bitmapParcelAt40 = maxOf(64, oneWith - oneWithout)
         }
-        fun estimates(config: ColumnConfig): Pair<Int, Int> {
-            val visibleEntries = config.entries.count { entryIsColumnVisible(model, it) }
-            val laps = AppColumnRolling.repeatCount(resolved.size, config.budget)
-            val items = visibleEntries * laps * resolved.size
-            val base = (emptyBytes.toLong() * config.entries.size / emptyEntryCount).toInt()
-            val iconScale = (config.budget.iconSizeDp / 40.0).let { it * it }
-            val bitmapParcel = (resolved.size *
-                maxOf(64.0, bitmapParcelAt40 * iconScale)).toInt()
-            val parcelEst = base + bitmapParcel + items * itemOverhead
-            val iconPx = (config.budget.iconSizeDp * density).toInt().coerceAtLeast(1)
-            val bitmapMemEst = resolved.size * iconPx * iconPx * 4
-            return parcelEst to bitmapMemEst
+        val entryCandidates = entrySets.map { entries ->
+            entries.map { entry ->
+                val entryPlan = LayoutModel.appColumnPlan(
+                    LayoutModel.AppColumnInput(
+                        widthDp = entry.widthDp,
+                        heightDp = entry.heightDp,
+                        marginDp = model.prefs.marginDp,
+                        enabled = model.prefs.showAppShortcuts,
+                    ),
+                )
+                AppColumnRolling.EntryCandidate(
+                    widthDp = entry.widthDp,
+                    heightDp = entry.heightDp,
+                    visibleCells = entryPlan.visibleCells,
+                    columnVisible = entryPlan.visible,
+                )
+            }
         }
-        val arithStart = candidates.indexOfFirst { config ->
-            val (parcelEst, bitmapMemEst) = estimates(config)
-            parcelEst <= AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES &&
-                bitmapMemEst <= AppColumnRolling.MAX_BITMAP_MEMORY_BYTES
-        }.let { if (it < 0) candidates.lastIndex else it }
+        val choice = AppColumnRolling.chooseColumn(
+            entrySets = entryCandidates,
+            appCount = resolved.size,
+            emptyBytes = emptyBytes,
+            emptyEntryCount = emptyEntryCount,
+            itemOverheadBytes = itemOverhead,
+            bitmapParcelPerApp40 = bitmapParcelAt40,
+            density = density,
+        )
+        val arithStart = choice.entrySetIndex * AppColumnRolling.BUDGET_STEPS.size +
+            choice.budgetIndex
         var accepted: HashMap<SizeF, RemoteViews>? = null
         var acceptedPlans: List<ColumnEntryPlan> = emptyList()
         for (index in arithStart..candidates.lastIndex) {
-            val (rv, plans) = buildMap(
+            val (rv, plans, bitmapBytes) = buildMap(
                 context, model, widgetId, candidates[index], resolved, density, store,
             )
             accepted = rv
             acceptedPlans = plans
-            val wrapped = RemoteViews(rv)
-            val dataSize = parcelDataSize(wrapped)
-            val bitmapBytes = bitmapMemoryBytes(wrapped)
+            val dataSize = parcelDataSize(RemoteViews(rv))
             if ((dataSize == 0 || dataSize <= AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES) &&
                 bitmapBytes <= AppColumnRolling.MAX_BITMAP_MEMORY_BYTES
             ) {
                 break
             }
         }
-        // Pending persistence for displayed lists only; WidgetUpdater
+        // Pending persistence for displayed lists only; hidden or empty
+        // columns pending-delete their stored signature. WidgetUpdater
         // commits after a successful updateAppWidget.
+        val displayed = acceptedPlans.filter { it.plan.visible && resolved.isNotEmpty() }
         replacePendingSignatures(
             widgetId,
-            acceptedPlans
-                .filter { it.plan.visible && resolved.isNotEmpty() }
-                .associate { it.scrollKey to it.signature },
+            displayed.associate { it.scrollKey to it.signature },
+            (acceptedPlans - displayed.toSet()).map { it.scrollKey }.toSet(),
         )
         return accepted!!
     }
@@ -536,7 +569,7 @@ object WidgetRenderer {
         val hideWeatherRow = unconfigured ||
             model.status == FetchStatus.UNAUTHORIZED ||
             spec.heightDp in 1.0..79.0 ||
-            contentWidthDp in 1.0..199.0
+            contentWidthDp > 0.0 && contentWidthDp < 200.0
         val weather = model.dashboard?.weather
         val weatherDetailText = weather?.let { Format.weatherDetailLine(it) }
         val weatherDetailVisible = prefs.showDateWeather && !hideWeatherRow &&
@@ -878,7 +911,9 @@ object WidgetRenderer {
                 .setHasStableIds(true)
                 .setViewTypeCount(1)
             if (loaded.isNotEmpty()) {
-                val repeats = AppColumnRolling.repeatCount(loaded.size, budget)
+                val repeats = AppColumnRolling.repeatCount(
+                    loaded.size, appPlan.visibleCells, budget,
+                )
                 for (lap in 0 until repeats) {
                     loaded.forEachIndexed { index, (shortcut, bitmap) ->
                         val itemRv = RemoteViews(

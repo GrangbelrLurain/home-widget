@@ -21,6 +21,10 @@ class AppColumnStateStore(context: Context) {
         prefs.edit().putString(key, signature).apply()
     }
 
+    fun remove(key: String) {
+        prefs.edit().remove(key).apply()
+    }
+
     /** Forgets every signature (boot / package-replaced resets). */
     fun clearAll() {
         prefs.edit().clear().apply()

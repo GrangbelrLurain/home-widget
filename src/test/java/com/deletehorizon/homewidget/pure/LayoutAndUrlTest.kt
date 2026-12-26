@@ -252,6 +252,27 @@ class LayoutAndUrlTest {
     }
 
     @Test
+    fun leanestFallbackSubsetStillResolvesUnfoldedAt750x700() {
+        // Every fallback subset must keep an entry that fits a 750x700
+        // unfolded widget as UNFOLDED (the leanest set uses 600x550).
+        for (subset in LayoutModel.fallbackEntrySubsets) {
+            val fitting = subset.filter { it.widthDp <= 750.0 && it.heightDp <= 700.0 }
+            val picked = fitting.maxWithOrNull(
+                compareBy<SizeEntry> { it.widthDp * it.heightDp }.thenBy { it.heightDp },
+            )
+            assertEquals(
+                "subset=$subset",
+                LayoutKind.UNFOLDED,
+                LayoutModel.kindForSize(picked!!.widthDp, picked.heightDp),
+            )
+            assertTrue(
+                "subset=$subset must keep a compact entry",
+                subset.any { it.widthDp < 300.0 },
+            )
+        }
+    }
+
+    @Test
     fun sizesForResponsiveFallsBackDedupesAndCaps() {
         assertEquals(LayoutModel.entries, LayoutModel.sizesForResponsive(null))
         assertEquals(LayoutModel.entries, LayoutModel.sizesForResponsive(emptyList()))
