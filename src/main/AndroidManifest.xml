@@ -91,7 +91,8 @@
             android:name=".ui.AllAppsActivity"
             android:excludeFromRecents="true"
             android:exported="false"
-            android:label="전체 앱" />
+            android:label="전체 앱"
+            android:taskAffinity="com.deletehorizon.homewidget.allapps" />
 
         <activity
             android:name=".ui.EventDetailActivity"
@@ -99,7 +100,8 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="일정 상세"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.deletehorizon.homewidget.detail"
             android:theme="@style/EventDetailTheme" />
     </application>
 </manifest>
