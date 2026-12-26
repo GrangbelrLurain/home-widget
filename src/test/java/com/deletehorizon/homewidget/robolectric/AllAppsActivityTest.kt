@@ -51,6 +51,11 @@ class AllAppsActivityTest {
         activity.showApps(listOf(AppListItem("가짜 앱", component)))
         val list = activity.findViewById<ListView>(R.id.list_all_apps)
         shadowOf(android.os.Looper.getMainLooper()).idle()
+        // Drain any started-activity intents recorded before this tap
+        // (the instrumentation queue is shared within the sandbox).
+        while (shadowOf(activity).peekNextStartedActivity() != null) {
+            shadowOf(activity).nextStartedActivity
+        }
         list.performItemClick(list.getChildAt(0), 0, 0)
         val started = shadowOf(activity).nextStartedActivity
         assertEquals(component, started.component)

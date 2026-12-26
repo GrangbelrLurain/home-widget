@@ -3,92 +3,126 @@ package com.deletehorizon.homewidget.pure
 import java.security.MessageDigest
 
 /**
- * Infinite-feeling vertical rolling for the right-side app column.
+ * Finite rolling for the right-side app column.
  *
  * RemoteViews has no real circular collection, so the same app order is
  * repeated as one finite [android.widget.RemoteViews.RemoteCollectionItems]
- * list (whole laps only). When every app already fits on screen there is a
- * single lap and no rolling. Otherwise laps are added until the total cell
- * count reaches about [TARGET_CELLS] (at least [MIN_REPEATS] laps), and the
- * initial scroll position sits at the first app of the middle lap so the
- * user can scroll both up and down for a long time before hitting an end.
- *
- * [BUDGET_STEPS] is the memory defence ladder: the widget renderer tries
- * each step in order and keeps the first whose fully built responsive
- * RemoteViews (all size entries) parcels within
- * [MAX_RESPONSIVE_PARCEL_BYTES]. The last step drops the collection items
- * entirely (column and "전체 앱" button stay), so an extreme app count can
- * never break the whole widget with an oversized parcel.
+ * list (whole laps only). [Budget] steps first cut the repeated cell
+ * count (target ~120 cells, then ~60, then exactly the minimum laps,
+ * then a single lap) and only then the icon resolution (40dp down to
+ * 24dp, never below). The renderer picks a step arithmetically from one
+ * probe item and one empty-widget measurement, builds it once, and only
+ * steps down further when the built RemoteViews exceeds its budgets.
+ * There is deliberately no "drop the list" step: while at least one app
+ * is registered the list always carries at least one lap; when even the
+ * last step is too big the fallback entry count is reduced instead.
  */
 object AppColumnRolling {
 
-    /** Approximate total-cell target for the repeated finite list. */
-    const val TARGET_CELLS = 300
+    /** Approximate total-cell target of the richest step. */
+    const val TARGET_CELLS = 120
 
-    /** Minimum lap count whenever rolling (appCount > visibleCells). */
+    /** Second-step total-cell target. */
+    const val TARGET_CELLS_REDUCED = 60
+
+    /** Minimum laps whenever rolling at the richer steps. */
     const val MIN_REPEATS = 3
 
+    /** Smallest lap boundary used as the initial scroll start (cells). */
+    const val MIN_START_CELLS = 24
+
+    const val ICON_SIZE_MAX_DP = 40
+    const val ICON_SIZE_MIN_DP = 24
+
     /**
-     * Parcel budget for the whole responsive RemoteViews. Staying well under
-     * the ~1MB Binder transaction limit leaves room for the host process's
-     * other transactions.
+     * Parcel budget for the whole responsive RemoteViews, checked with
+     * Parcel.dataSize() (never the marshall call). Kept below the ~1MB Binder
+     * transaction limit with headroom for the host process.
      */
-    const val MAX_RESPONSIVE_PARCEL_BYTES = 800_000
+    const val MAX_RESPONSIVE_PARCEL_BYTES = 900_000
 
-    /** One degradation step: icon resolution plus repeated-list size target. */
-    data class Budget(val iconSizeDp: Int, val targetCells: Int) {
-        /** True when no collection items are sent at all (last-resort step). */
-        val dropList: Boolean get() = targetCells <= 0
-    }
+    /**
+     * Bitmap-memory budget, checked separately via
+     * RemoteViews.estimateMemoryUsage() (shared bitmaps land there even
+     * when the parcel only carries a shared-memory reference).
+     */
+    const val MAX_BITMAP_MEMORY_BYTES = 3_000_000
 
-    val BUDGET_STEPS: List<Budget> = listOf(
-        Budget(iconSizeDp = 40, targetCells = TARGET_CELLS),
-        Budget(iconSizeDp = 32, targetCells = TARGET_CELLS),
-        Budget(iconSizeDp = 24, targetCells = 220),
-        Budget(iconSizeDp = 18, targetCells = 160),
-        Budget(iconSizeDp = 14, targetCells = 110),
-        Budget(iconSizeDp = 10, targetCells = 70),
-        Budget(iconSizeDp = 8, targetCells = 48),
-        Budget(iconSizeDp = 6, targetCells = 36),
-        Budget(iconSizeDp = 6, targetCells = 0),
+    /**
+     * One degradation step. [minRepeats] is the lap floor (3 while
+     * rolling, 1 for the single-lap steps); [targetCells] 0 means "floor
+     * only". Cells are always cut before icon size.
+     */
+    data class Budget(
+        val minRepeats: Int,
+        val targetCells: Int,
+        val iconSizeDp: Int,
     )
 
-    /**
-     * Whole laps to build. Zero apps (or a dropped list) build no items;
-     * apps that fit on screen build exactly one lap; otherwise enough laps
-     * to reach [targetCells] cells, always at least [MIN_REPEATS].
-     */
-    fun repeatCount(appCount: Int, visibleCells: Int, targetCells: Int = TARGET_CELLS): Int {
-        if (appCount <= 0 || targetCells <= 0) return 0
-        if (visibleCells <= 0 || appCount <= visibleCells) return 1
-        val byTarget = (targetCells + appCount - 1) / appCount
-        return maxOf(MIN_REPEATS, byTarget)
+    val BUDGET_STEPS: List<Budget> = listOf(
+        Budget(minRepeats = MIN_REPEATS, targetCells = TARGET_CELLS, iconSizeDp = 40),
+        Budget(minRepeats = MIN_REPEATS, targetCells = TARGET_CELLS_REDUCED, iconSizeDp = 40),
+        Budget(minRepeats = MIN_REPEATS, targetCells = 0, iconSizeDp = 40),
+        Budget(minRepeats = 1, targetCells = 0, iconSizeDp = 40),
+        Budget(minRepeats = 1, targetCells = 0, iconSizeDp = 32),
+        Budget(minRepeats = 1, targetCells = 0, iconSizeDp = 24),
+    )
+
+    /** Whole laps to build for [budget]; zero apps build no items. */
+    fun repeatCount(appCount: Int, budget: Budget): Int {
+        if (appCount <= 0) return 0
+        // Probe-only budget (0/0): measure an empty column.
+        if (budget.minRepeats <= 0 && budget.targetCells <= 0) return 0
+        val byTarget = if (budget.targetCells > 0) {
+            (budget.targetCells + appCount - 1) / appCount
+        } else {
+            1
+        }
+        return maxOf(budget.minRepeats, byTarget)
     }
 
-    fun totalCells(appCount: Int, visibleCells: Int, targetCells: Int = TARGET_CELLS): Int =
-        appCount * repeatCount(appCount, visibleCells, targetCells)
+    fun totalCells(appCount: Int, budget: Budget): Int =
+        appCount * repeatCount(appCount, budget)
 
     /**
-     * First index of the middle lap. Single-lap lists start at 0; rolling
-     * lists start mid-list so both scroll directions have laps of room.
+     * Initial scroll start: the first lap boundary at or past
+     * [MIN_START_CELLS] cells, kept at least one full lap before the end
+     * so usable scrolling remains in both directions. A single lap
+     * starts at 0.
      */
-    fun startPosition(appCount: Int, visibleCells: Int, targetCells: Int = TARGET_CELLS): Int {
-        val repeats = repeatCount(appCount, visibleCells, targetCells)
-        if (repeats <= 1) return 0
-        return (repeats / 2) * appCount
+    fun startPosition(appCount: Int, totalCells: Int): Int {
+        if (appCount <= 0 || totalCells <= appCount) return 0
+        val firstPastMin = ((MIN_START_CELLS + appCount - 1) / appCount) * appCount
+        val lastWithLapBehind = totalCells - appCount
+        return minOf(firstPastMin, lastWithLapBehind).coerceAtLeast(0)
+    }
+
+    /**
+     * Target handed to setScrollPosition. That call smooth-scrolls the
+     * target item to the bottom edge, so to land [start] at the top the
+     * target is the last visible cell of the first screenful.
+     */
+    fun scrollTarget(startPosition: Int, visibleCells: Int, totalCells: Int): Int {
+        if (totalCells <= 0) return 0
+        val wanted = startPosition + visibleCells.coerceAtLeast(1) - 1
+        return minOf(wanted, totalCells - 1).coerceAtLeast(startPosition)
     }
 
     /**
      * Stable identity of one widget entry's app column: widget id, entry
-     * size and the ordered resolved app components. The renderer compares
-     * this against the last applied signature to decide whether the scroll
-     * position must be reset to the middle lap (list/order/size changed)
-     * or left alone (ordinary clock/weather re-render).
+     * size, outer margin, shortcut visibility, the chosen lap count and
+     * the ordered resolved app components. The renderer compares this
+     * against the last successfully applied signature to decide whether
+     * the scroll position resets to the start boundary; the signature is
+     * persisted only after updateAppWidget succeeds.
      */
     fun signature(
         widgetId: Int,
         widthDp: Double,
         heightDp: Double,
+        marginDp: Int,
+        shortcutsShown: Boolean,
+        repeats: Int,
         components: List<String>,
     ): String {
         val raw = buildString {
@@ -97,6 +131,12 @@ object AppColumnRolling {
             append(widthDp.toInt())
             append('x')
             append(heightDp.toInt())
+            append("|m=")
+            append(marginDp)
+            append("|s=")
+            append(if (shortcutsShown) 1 else 0)
+            append("|r=")
+            append(repeats)
             for (component in components) {
                 append('\n')
                 append(component)

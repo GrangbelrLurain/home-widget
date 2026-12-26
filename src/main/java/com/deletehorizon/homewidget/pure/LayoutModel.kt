@@ -83,6 +83,31 @@ object LayoutModel {
         SizeEntry(600.0, 800.0),
     )
 
+    /**
+     * Fallback entry sets from richest to leanest. The renderer drops to a
+     * leaner set only when the full set cannot carry the app column list
+     * within budget (launcher-reported sizes never use these subsets).
+     * Every set keeps a compact entry and unfolded entries so small and
+     * large widgets still resolve to a fitting layout.
+     */
+    val fallbackEntrySubsets: List<List<SizeEntry>> = listOf(
+        entries,
+        listOf(
+            SizeEntry(110.0, 55.0),
+            SizeEntry(300.0, 200.0),
+            SizeEntry(300.0, 450.0),
+            SizeEntry(300.0, 800.0),
+            SizeEntry(600.0, 400.0),
+            SizeEntry(600.0, 800.0),
+        ),
+        listOf(
+            SizeEntry(110.0, 55.0),
+            SizeEntry(300.0, 200.0),
+            SizeEntry(300.0, 800.0),
+            SizeEntry(600.0, 800.0),
+        ),
+    )
+
     /** Largest entry that fits inside (widthDp x heightDp); the smallest entry if none fits. */
     fun entryForSize(widthDp: Double, heightDp: Double): SizeEntry {
         val fitting = entries.filter { it.widthDp <= widthDp && it.heightDp <= heightDp }

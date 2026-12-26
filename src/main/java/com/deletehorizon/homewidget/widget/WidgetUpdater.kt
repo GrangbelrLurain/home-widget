@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.widget.RemoteViews
 import com.deletehorizon.homewidget.pure.ScheduleLogic
 import com.deletehorizon.homewidget.pure.WidgetRequestCodes
 import java.time.Instant
@@ -22,16 +23,47 @@ object WidgetUpdater {
         val model = WidgetRenderer.buildModel(context, now)
         val manager = AppWidgetManager.getInstance(context)
         for (id in ids) {
-            manager.updateAppWidget(id, WidgetRenderer.responsiveRemoteViews(context, model, id))
+            applyUpdate(context, id, manager) {
+                WidgetRenderer.responsiveRemoteViews(context, model, id)
+            }
         }
         scheduleNextAlarm(context, model)
     }
 
     fun updateWidget(context: Context, widgetId: Int, now: Instant = Instant.now()) {
         val model = WidgetRenderer.buildModel(context, now)
-        AppWidgetManager.getInstance(context)
-            .updateAppWidget(widgetId, WidgetRenderer.responsiveRemoteViews(context, model, widgetId))
+        val manager = AppWidgetManager.getInstance(context)
+        applyUpdate(context, widgetId, manager) {
+            WidgetRenderer.responsiveRemoteViews(context, model, widgetId)
+        }
         scheduleNextAlarm(context, model)
+    }
+
+    /**
+     * Builds and applies one widget update. The column scroll signatures
+     * are persisted only after updateAppWidget succeeds; a failed update
+     * leaves the stored signatures untouched so the next successful draw
+     * still resets the scroll position.
+     */
+    internal fun applyUpdate(
+        context: Context,
+        widgetId: Int,
+        manager: AppWidgetManager,
+        build: () -> RemoteViews,
+    ) {
+        val views = build()
+        applyBuiltUpdate(context, widgetId, views) { manager.updateAppWidget(widgetId, it) }
+    }
+
+    /** Applies already-built views; commits signatures only after [update] succeeds. */
+    internal fun applyBuiltUpdate(
+        context: Context,
+        widgetId: Int,
+        views: RemoteViews,
+        update: (RemoteViews) -> Unit,
+    ) {
+        update(views)
+        WidgetRenderer.commitColumnSignatures(context, widgetId)
     }
 
     /**

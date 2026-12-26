@@ -391,7 +391,7 @@ class WidgetRemoteViewsTest {
             listView(view).getChildAt(0)
                 ?.findViewById<View>(R.id.app_shortcut_item_icon)?.contentDescription
 
-        // 840dp tall: all six apps fit one screen (15 visible cells), so the
+        // 840dp tall: six apps roll to the ~120-cell target (20 laps),
         // collection holds exactly one lap in saved order; the column sits
         // at the right edge and "전체 앱" is pinned below the list.
         val tall = applySpec(
@@ -406,7 +406,7 @@ class WidgetRemoteViewsTest {
                 sectionRect.top <= 25 * density &&
                 sectionRect.bottom >= tall.height - 25 * density,
         )
-        assertEquals(6, listView(tall).adapter.count)
+        assertEquals(120, listView(tall).adapter.count)
         assertEquals("가짜 지도", firstIconDesc(tall))
         val listRect = absRect(tall, listView(tall))
         val allAppsRect = absRect(tall, tall.findViewById<View>(R.id.button_all_apps))
@@ -423,13 +423,12 @@ class WidgetRemoteViewsTest {
         )
         assertNothingClippedOrOverlapping(tall, "column-840 360x840")
 
-        // 300dp tall: only 4 app cells fit (inner 276dp), so six apps roll:
-        // 50 whole laps = 300 cells, starting at the middle lap whose first
-        // cell is again the first app (150 % 6 == 0).
+        // 300dp tall: only 4 app cells fit (inner 276dp); six apps still
+        // roll the full target (20 laps = 120 cells at the richest step).
         val short = applySpec(
             LayoutModel.specForSize(360.0, 300.0), 360, 300, modelOverride = model,
         )
-        assertEquals(300, listView(short).adapter.count)
+        assertEquals(120, listView(short).adapter.count)
         assertEquals("가짜 지도", firstIconDesc(short))
         assertEquals(View.VISIBLE, short.findViewById<View>(R.id.button_all_apps).visibility)
         assertNothingClippedOrOverlapping(short, "column-short 360x300")
@@ -668,25 +667,70 @@ class WidgetRemoteViewsTest {
             fresh.findViewById<View>(R.id.section_app_shortcuts).visibility,
             reapplied.findViewById<View>(R.id.section_app_shortcuts).visibility,
         )
-        fun listAdapterCount(root: View): Int =
-            (root.findViewById<View>(R.id.app_shortcut_list) as? android.widget.ListView)
-                ?.adapter?.count ?: -1
-        assertEquals(
-            "$label app list count", listAdapterCount(fresh), listAdapterCount(reapplied),
-        )
-        fun firstVisibleIconDesc(root: View): CharSequence? {
+        // Per-cell picture and click info must survive reapply: for every
+        // adapter item compare its icon bitmap size, label and fill-in
+        // component between the fresh and the reapplied list.
+        fun itemSummaries(root: View): List<Triple<String?, String?, Int>> {
             val list = root.findViewById<View>(R.id.app_shortcut_list)
-                as? android.widget.ListView ?: return null
-            val first = list.getChildAt(0) ?: return null
-            return first.findViewById<View>(R.id.app_shortcut_item_icon)
-                ?.contentDescription
+                as? android.widget.ListView ?: return emptyList()
+            val adapter = list.adapter ?: return emptyList()
+            fun itemActions(rv: RemoteViews): List<Any?> {
+                var cls: Class<*>? = rv.javaClass
+                var field: java.lang.reflect.Field? = null
+                while (cls != null && field == null) {
+                    field = cls.declaredFields.firstOrNull { it.name == "mActions" }
+                    cls = cls.superclass
+                }
+                field!!.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                return field.get(rv) as List<Any?>
+            }
+            fun scan(holder: Any?, out: MutableList<Any>) {
+                if (holder == null) return
+                var c: Class<*>? = holder.javaClass
+                while (c != null && c != Any::class.java) {
+                    for (f in c.declaredFields) {
+                        if (f.name == "mMethodName") continue
+                        runCatching {
+                            f.isAccessible = true
+                            val v = f.get(holder) ?: return@runCatching
+                            if (v is android.graphics.Bitmap || v is CharSequence || v is Intent) {
+                                out += v
+                            } else if (v.javaClass.simpleName == "RemoteResponse") {
+                                scan(v, out)
+                            }
+                        }
+                    }
+                    c = c.superclass
+                }
+            }
+            val summaries = mutableListOf<Triple<String?, String?, Int>>()
+            for (pos in 0 until adapter.count) {
+                val itemRv = adapter.getItem(pos) as? RemoteViews ?: continue
+                val found = mutableListOf<Any>()
+                for (action in itemActions(itemRv)) scan(action, found)
+                val bitmap = found.filterIsInstance<android.graphics.Bitmap>().firstOrNull()
+                val label = found.filterIsInstance<CharSequence>()
+                    .firstOrNull { it.isNotEmpty() }?.toString()
+                val fillIn = found.filterIsInstance<Intent>().firstOrNull {
+                    it.hasExtra(
+                        com.deletehorizon.homewidget.ui.AppShortcutLauncherActivity.EXTRA_COMPONENT,
+                    )
+                }
+                summaries += Triple(
+                    fillIn?.getStringExtra(
+                        com.deletehorizon.homewidget.ui.AppShortcutLauncherActivity.EXTRA_COMPONENT,
+                    ),
+                    label,
+                    bitmap?.width ?: -1,
+                )
+            }
+            return summaries
         }
-        if (fresh.findViewById<View>(R.id.section_app_shortcuts).visibility == View.VISIBLE) {
-            assertEquals(
-                "$label app first icon description",
-                firstVisibleIconDesc(fresh), firstVisibleIconDesc(reapplied),
-            )
-        }
+        assertEquals(
+            "$label app items (fill-in, label, bitmap width)",
+            itemSummaries(fresh), itemSummaries(reapplied),
+        )
         val freshAll = fresh.findViewById<View>(R.id.button_all_apps)
         val reaAll = reapplied.findViewById<View>(R.id.button_all_apps)
         assertEquals("$label all-apps visibility", freshAll.visibility, reaAll.visibility)
@@ -891,10 +935,10 @@ class WidgetRemoteViewsTest {
             val fresh = applySpec(spec, 360, 500, modelOverride = model)
             assertSameStateAfterReapply(label, fresh, view)
         }
-        // Explicit spot-check on the final state (6 apps again): one lap.
+        // Explicit spot-check on the final state (6 apps again): 20 laps.
         val finalList = view.findViewById<View>(R.id.app_shortcut_list)
             as android.widget.ListView
-        assertEquals(6, finalList.adapter.count)
+        assertEquals(120, finalList.adapter.count)
     }
 
     @Test
@@ -1200,13 +1244,15 @@ class WidgetRemoteViewsTest {
         }
         itemsField!!.isAccessible = true
         val items = itemsField.get(adapterAction) as RemoteViews.RemoteCollectionItems
-        assertEquals(6, items.itemCount)
+        assertEquals(120, items.itemCount)
         assertTrue(items.hasStableIds())
         assertEquals(1, items.viewTypeCount)
         for (pos in 0 until items.itemCount) {
+            val lap = pos / 6
+            val index = pos % 6
             assertEquals(
                 "item $pos stable id includes lap",
-                (1L shl 32) or pos.toLong(),
+                ((lap + 1).toLong() shl 32) or index.toLong(),
                 items.getItemId(pos),
             )
             val itemRv = items.getItemView(pos)
@@ -1239,7 +1285,7 @@ class WidgetRemoteViewsTest {
             }
             assertEquals(
                 "item $pos fill-in names its app",
-                listOf(WidgetFixtures.FAKE_SHORTCUTS[pos]),
+                listOf(WidgetFixtures.FAKE_SHORTCUTS[pos % 6]),
                 fillInComponents,
             )
         }
@@ -1258,7 +1304,7 @@ class WidgetRemoteViewsTest {
             (820 * clickDensity).toInt(),
         )
         val list = clickView.findViewById<View>(R.id.app_shortcut_list) as android.widget.ListView
-        assertEquals(6, list.adapter.count)
+        assertEquals(120, list.adapter.count)
         // The icon cache shares one Bitmap instance per app.
         val iconPx = (40 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
         val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[0])
@@ -1273,18 +1319,16 @@ class WidgetRemoteViewsTest {
 
     @Test
     fun appColumnScrollPositionResetsOnlyWhenColumnChanges() {
-        // 30 fake apps at 360x840: 15 cells visible, 10 laps, middle lap at 150.
+        // 30 fake apps at 360x840: budget step A gives 4 laps (120 cells);
+        // start boundary 30, visible cells 15, so the smooth-scroll target
+        // (bottom-aligned item) is 30 + 15 - 1 = 44. Rendering alone never
+        // persists signatures; committing simulates a successful update.
         val iconPx = (40 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
         WidgetFixtures.seedFakeIcons(30, iconPx)
         val model = WidgetFixtures.withFakeShortcuts(
             WidgetFixtures.filledModel(marginDp = 20), 30,
         )
         val spec = LayoutModel.specForSize(360.0, 840.0)
-        // setScrollPosition is a reflection action calling
-        // smoothScrollToPosition on the list; Robolectric does not run the
-        // smooth-scroll animation to completion, so the reset is asserted
-        // at the action level (exact target position), while position
-        // retention across reapply is asserted on the laid-out list.
         fun scrollTargets(rv: RemoteViews): List<Int> {
             var cls: Class<*>? = rv.javaClass
             var actionsField: java.lang.reflect.Field? = null
@@ -1317,117 +1361,168 @@ class WidgetRemoteViewsTest {
             }
             return targets
         }
+        val store = com.deletehorizon.homewidget.data.AppColumnStateStore(context)
+        val key = com.deletehorizon.homewidget.data.AppColumnStateStore.key(7, 360.0, 840.0)
         val startRv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
-        // First draw for this column: reset to the middle lap (cell 150).
-        assertEquals(listOf(150), scrollTargets(startRv))
+        // Rendering is pure: nothing persisted yet, scroll reset is sent.
+        assertEquals(null, store.lastSignature(key))
+        assertEquals(listOf(44), scrollTargets(startRv))
         val view = applySpec(spec, 360, 840, modelOverride = model)
         val list = view.findViewById<View>(R.id.app_shortcut_list) as android.widget.ListView
-        assertEquals(300, list.adapter.count)
-        // User scrolls a little; an ordinary re-render (same column) sends
-        // no scroll action, and the laid-out position survives reapply.
-        list.setSelection(157)
+        assertEquals(120, list.adapter.count)
+        // Simulate the successful updateAppWidget that persists signatures.
+        WidgetRenderer.commitColumnSignatures(context, 7)
+        assertNotNull(store.lastSignature(key))
+        // User scrolls; an unchanged column sends no scroll action, and
+        // the laid-out position survives reapply.
+        list.setSelection(100)
         measureAt(view, 360, 840)
-        shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertEquals(157, list.firstVisiblePosition)
+        assertEquals(100, list.firstVisiblePosition)
         val sameRv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
         assertEquals(emptyList<Int>(), scrollTargets(sameRv))
         sameRv.reapply(context, view)
         measureAt(view, 360, 840)
-        shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(
             "unchanged column keeps scroll",
-            157, list.firstVisiblePosition,
+            100, list.firstVisiblePosition,
         )
-        // Changing the order is a changed column: reset to the middle lap
-        // is sent again on the next draw.
+        // Changing the order changes the signature: reset is sent again
+        // (and persisted only after a committed successful update).
         val reversed = model.copy(
             prefs = model.prefs.copy(
                 appShortcutComponents = model.prefs.appShortcutComponents.reversed(),
             ),
         )
         val changedRv = WidgetRenderer.buildRemoteViews(context, spec, reversed, widgetId = 7)
-        assertEquals(listOf(150), scrollTargets(changedRv))
-        changedRv.reapply(context, view)
-        measureAt(view, 360, 840)
-        shadowOf(android.os.Looper.getMainLooper()).idle()
-        // Back to the original order: signature changes again, reset sent.
+        assertEquals(listOf(44), scrollTargets(changedRv))
+        assertEquals(
+            com.deletehorizon.homewidget.pure.AppColumnRolling.signature(
+                7, 360.0, 840.0, 20, true, 4,
+                WidgetFixtures.fakeShortcuts(30),
+            ),
+            store.lastSignature(key),
+        )
+        WidgetRenderer.commitColumnSignatures(context, 7)
         val backRv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
-        assertEquals(listOf(150), scrollTargets(backRv))
+        assertEquals(listOf(44), scrollTargets(backRv))
     }
 
     @Test
-    fun responsiveParcelAndMemoryStayBoundedAt30And100Apps() {
+    fun columnBudgetsMeetAcceptanceAcrossCountsAndSizes() {
         val density = context.resources.displayMetrics.density
-        for (count in listOf(30, 100)) {
-            // Seed every budget icon size; whichever step the defence ladder
-            // accepts is then served from the seeded cache / loader.
-            for (budget in com.deletehorizon.homewidget.pure.AppColumnRolling.BUDGET_STEPS) {
-                val px = (budget.iconSizeDp * density).toInt().coerceAtLeast(1)
-                WidgetFixtures.seedFakeIcons(count, px)
+        fun fieldOf(target: Any, name: String): Any? {
+            var cls: Class<*>? = target.javaClass
+            while (cls != null) {
+                val field = cls.declaredFields.firstOrNull { it.name == name }
+                if (field != null) {
+                    field.isAccessible = true
+                    return field.get(target)
+                }
+                cls = cls.superclass
             }
+            return null
+        }
+        fun actionList(rv: RemoteViews): List<Any?> {
+            @Suppress("UNCHECKED_CAST")
+            return (fieldOf(rv, "mActions") as? List<Any?>).orEmpty()
+        }
+        fun firstBitmapWidth(itemRv: RemoteViews): Int {
+            for (action in actionList(itemRv)) {
+                var c: Class<*>? = action?.javaClass
+                while (c != null && c != Any::class.java) {
+                    for (field in c.declaredFields) {
+                        runCatching {
+                            field.isAccessible = true
+                            val v = field.get(action)
+                            if (v is android.graphics.Bitmap) return v.width
+                        }
+                    }
+                    c = c.superclass
+                }
+            }
+            return -1
+        }
+        fun chosenConfig(rv: RemoteViews, appCount: Int): Pair<Int, Int> {
+            @Suppress("UNCHECKED_CAST")
+            val entries = (fieldOf(rv, "mSizedRemoteViews") as? List<RemoteViews>)
+                ?: listOf(rv)
+            for (entryRv in entries) {
+                val adapterAction = actionList(entryRv).firstOrNull {
+                    it?.javaClass?.simpleName == "SetRemoteCollectionItemListAdapterAction"
+                } ?: continue
+                val items = fieldOf(adapterAction, "mItems") as? RemoteViews.RemoteCollectionItems
+                    ?: continue
+                if (items.itemCount == 0 || appCount == 0) continue
+                val laps = items.itemCount / appCount
+                val widthPx = firstBitmapWidth(items.getItemView(0))
+                val iconDp = kotlin.math.round(widthPx / density).toInt()
+                return laps to iconDp
+            }
+            return 0 to -1
+        }
+        fun bitmapEstimate(rv: RemoteViews): Int = runCatching {
+            RemoteViews::class.java.getMethod("estimateMemoryUsage").invoke(rv) as Int
+        }.getOrDefault(-1)
+        // Launcher-reported two sizes: fold cover + unfolded.
+        val manager = android.appwidget.AppWidgetManager.getInstance(context)
+        shadowOf(manager).bindAppWidgetId(
+            21,
+            android.content.ComponentName(
+                context.packageName,
+                com.deletehorizon.homewidget.widget.HomeWidgetProvider::class.java.name,
+            ),
+        )
+        manager.updateAppWidgetOptions(
+            21,
+            android.os.Bundle().apply {
+                putParcelableArrayList(
+                    android.appwidget.AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                    arrayListOf(
+                        android.util.SizeF(360f, 700f),
+                        android.util.SizeF(750f, 700f),
+                    ),
+                )
+            },
+        )
+        val iconPx40 = (40 * density).toInt().coerceAtLeast(1)
+        for (count in listOf(7, 15, 30, 100)) {
+            WidgetFixtures.seedFakeIcons(count, iconPx40)
             val model = WidgetFixtures.withFakeShortcuts(
                 WidgetFixtures.filledModel(marginDp = 20), count,
             )
-            val rv = WidgetRenderer.responsiveRemoteViews(context, model, widgetId = 11)
-            val size = parcelSize(rv)
-            val estimate = runCatching {
-                RemoteViews::class.java.getMethod("estimateMemoryUsage").invoke(rv) as Int
-            }.getOrDefault(-1)
-            // The outer responsive RemoteViews estimates 0; sum the sized
-            // entries' own estimates for a meaningful memory figure.
-            val sizedEstimate = runCatching {
-                var cls: Class<*>? = rv.javaClass
-                var field: java.lang.reflect.Field? = null
-                while (cls != null && field == null) {
-                    field = cls.declaredFields.firstOrNull { it.name == "mSizedRemoteViews" }
-                    cls = cls.superclass
-                }
-                field!!.isAccessible = true
-                @Suppress("UNCHECKED_CAST")
-                val sized = field.get(rv) as List<RemoteViews>
-                val method = RemoteViews::class.java.getMethod("estimateMemoryUsage")
-                sized.sumOf { method.invoke(it) as Int }
-            }.getOrDefault(-1)
+            val twoSize = WidgetRenderer.responsiveRemoteViews(context, model, widgetId = 21)
+            val twoData = parcelSize(twoSize)
+            val twoEst = bitmapEstimate(twoSize)
+            val (twoLaps, twoIcon) = chosenConfig(twoSize, count)
             println(
-                "responsive apps=$count parcelBytes=$size " +
-                    "estimateMemoryUsage=$estimate sizedEstimateSum=$sizedEstimate " +
-                    "budget=${com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES}",
+                "ACCEPTANCE sizes=2 apps=$count dataSize=$twoData estimate=$twoEst " +
+                    "laps=$twoLaps iconDp=$twoIcon",
             )
             assertTrue(
-                "apps=$count parcel=$size estimate=$estimate sized=$sizedEstimate",
-                size in 1..com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES,
+                "2size apps=$count data=$twoData est=$twoEst laps=$twoLaps icon=$twoIcon",
+                twoData in 1..com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES &&
+                    twoEst in 0..com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_BITMAP_MEMORY_BYTES,
             )
-            // With a launcher-reported single size (the common on-device
-            // path) the ladder keeps the collection: parcel stays within
-            // budget without dropping to the empty baseline.
-            val manager = android.appwidget.AppWidgetManager.getInstance(context)
-            shadowOf(manager).bindAppWidgetId(
-                12,
-                android.content.ComponentName(
-                    context.packageName,
-                    com.deletehorizon.homewidget.widget.HomeWidgetProvider::class.java.name,
-                ),
-            )
-            val options = android.os.Bundle().apply {
-                putParcelableArrayList(
-                    android.appwidget.AppWidgetManager.OPTION_APPWIDGET_SIZES,
-                    arrayListOf(android.util.SizeF(360f, 840f)),
-                )
+            if (count < 100) {
+                assertTrue("2size apps=$count laps=$twoLaps", twoLaps >= 3)
+                assertTrue("2size apps=$count iconDp=$twoIcon", twoIcon >= 32)
+            } else {
+                assertTrue("2size apps=$count laps=$twoLaps", twoLaps >= 1)
+                assertTrue("2size apps=$count iconDp=$twoIcon", twoIcon >= 24)
             }
-            manager.updateAppWidgetOptions(12, options)
-            val singleSizeRv = WidgetRenderer.responsiveRemoteViews(context, model, widgetId = 12)
-            val singleSizeBytes = parcelSize(singleSizeRv)
-            val singleSizedEstimate = runCatching {
-                RemoteViews::class.java.getMethod("estimateMemoryUsage")
-                    .invoke(singleSizeRv) as Int
-            }.getOrDefault(-1)
+            val fallback = WidgetRenderer.responsiveRemoteViews(context, model, widgetId = 22)
+            val fbData = parcelSize(fallback)
+            val fbEst = bitmapEstimate(fallback)
+            val (fbLaps, fbIcon) = chosenConfig(fallback, count)
             println(
-                "SINGLE_SIZE apps=$count parcelBytes=$singleSizeBytes " +
-                    "sizedEstimateSum=$singleSizedEstimate",
+                "ACCEPTANCE fallback apps=$count dataSize=$fbData estimate=$fbEst " +
+                    "laps=$fbLaps iconDp=$fbIcon",
             )
             assertTrue(
-                "apps=$count single-size parcel=$singleSizeBytes",
-                singleSizeBytes in 100_000..com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES,
+                "fallback apps=$count data=$fbData est=$fbEst laps=$fbLaps icon=$fbIcon",
+                fbData in 1..com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES &&
+                    fbEst in 0..com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_BITMAP_MEMORY_BYTES &&
+                    fbLaps >= 1,
             )
         }
     }
@@ -1536,7 +1631,7 @@ class WidgetRemoteViewsTest {
         )
         assertTrue(
             "schedule left=${scheduleRect.left} width=${view.width}",
-            scheduleRect.left >= view.width * 0.44,
+            scheduleRect.left >= view.width * 0.54,
         )
         val sectionRect = absRect(view, view.findViewById<View>(R.id.section_app_shortcuts))
         assertTrue(
@@ -1568,9 +1663,34 @@ class WidgetRemoteViewsTest {
         for (leaf in leaves) {
             val r = absRect(view, leaf)
             val inLeft = r.right <= view.width * 0.48
-            val inRight = r.left >= view.width * 0.50
+            val inRight = r.left >= view.width * 0.52
             assertTrue("leaf id=${leaf.id} crosses centre rect=$r", inLeft || inRight)
         }
+        // The 600dp folded boundary keeps the same centred geometry:
+        // the schedule column must still start right of centre.
+        val narrowView = applySpec(LayoutModel.specForSize(600.0, 700.0), 600, 700)
+        val narrowTitle = absRect(
+            narrowView, narrowView.findViewById<TextView>(R.id.text_schedule_2),
+        )
+        val narrowClock = absRect(
+            narrowView, narrowView.findViewById<TextView>(R.id.text_clock),
+        )
+        assertTrue(
+            "600 clock right=${narrowClock.right} width=${narrowView.width}",
+            narrowClock.right <= narrowView.width * 0.46,
+        )
+        assertTrue(
+            "600 schedule left=${narrowTitle.left} width=${narrowView.width}",
+            narrowTitle.left >= narrowView.width * 0.54,
+        )
+        val narrowAllApps = absRect(
+            narrowView, narrowView.findViewById<View>(R.id.button_all_apps),
+        )
+        assertTrue(
+            "600 all-apps rect=$narrowAllApps width=${narrowView.width}",
+            narrowAllApps.right > narrowView.width * 0.9 &&
+                narrowAllApps.bottom > narrowView.height * 0.9,
+        )
     }
 
     @Test
@@ -1836,7 +1956,7 @@ class WidgetRemoteViewsTest {
         val parcel = android.os.Parcel.obtain()
         return try {
             rv.writeToParcel(parcel, 0)
-            parcel.marshall().size
+            parcel.dataSize()
         } finally {
             parcel.recycle()
         }

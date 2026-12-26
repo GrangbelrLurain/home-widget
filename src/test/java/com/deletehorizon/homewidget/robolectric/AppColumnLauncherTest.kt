@@ -40,8 +40,12 @@ class AppColumnLauncherTest {
         )
     }
 
-    private fun launchWith(flat: String?): AppShortcutLauncherActivity {
+    private fun launchWith(
+        flat: String?,
+        action: String? = WidgetIntents.ACTION_LAUNCH_APP_SHORTCUT,
+    ): AppShortcutLauncherActivity {
         val intent = Intent(context, AppShortcutLauncherActivity::class.java)
+        intent.action = action
         if (flat != null) {
             intent.putExtra(AppShortcutLauncherActivity.EXTRA_COMPONENT, flat)
         }
@@ -85,6 +89,18 @@ class AppColumnLauncherTest {
     }
 
     @Test
+    fun wrongOrMissingActionIsRejectedEvenForRegisteredApp() {
+        assertNull(
+            shadowOf(launchWith(WidgetFixtures.FAKE_SHORTCUTS[0], action = "android.intent.action.VIEW"))
+                .nextStartedActivity,
+        )
+        assertNull(
+            shadowOf(launchWith(WidgetFixtures.FAKE_SHORTCUTS[0], action = null))
+                .nextStartedActivity,
+        )
+    }
+
+    @Test
     fun activityIsInvisibleOwnTaskAndNotExported() {
         val info = context.packageManager.getActivityInfo(
             ComponentName(
@@ -113,7 +129,7 @@ class AppColumnLauncherTest {
         // The renderer-facing factories agree: fill-in names the app, the
         // template targets only the trampoline (mutable, updated current).
         val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[0])
-        val fillIn = WidgetIntents.appShortcutFillInIntent(component, "가짜 지도")
+        val fillIn = WidgetIntents.appShortcutFillInIntent(component)
         assertEquals(
             WidgetFixtures.FAKE_SHORTCUTS[0],
             fillIn.getStringExtra(AppShortcutLauncherActivity.EXTRA_COMPONENT),
@@ -131,6 +147,7 @@ class AppColumnLauncherTest {
             AppShortcutLauncherActivity::class.java.name,
             saved?.component?.className,
         )
+        assertEquals(WidgetIntents.ACTION_LAUNCH_APP_SHORTCUT, saved?.action)
         assertEquals(context.packageName, saved?.component?.packageName)
     }
 }

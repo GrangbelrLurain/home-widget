@@ -7,119 +7,114 @@ import org.junit.Test
 
 class AppColumnRollingTest {
 
+    private fun budget(minRepeats: Int, targetCells: Int, iconSizeDp: Int) =
+        AppColumnRolling.Budget(minRepeats, targetCells, iconSizeDp)
+
     @Test
-    fun noAppsAndDroppedListBuildNothing() {
-        assertEquals(0, AppColumnRolling.repeatCount(0, 10))
-        assertEquals(0, AppColumnRolling.totalCells(0, 10))
-        assertEquals(0, AppColumnRolling.startPosition(0, 10))
-        assertEquals(0, AppColumnRolling.repeatCount(30, 10, targetCells = 0))
+    fun noAppsAndProbeBudgetBuildNothing() {
+        assertEquals(0, AppColumnRolling.repeatCount(0, AppColumnRolling.BUDGET_STEPS.first()))
+        assertEquals(0, AppColumnRolling.totalCells(0, AppColumnRolling.BUDGET_STEPS.first()))
+        assertEquals(0, AppColumnRolling.repeatCount(30, budget(0, 0, 40)))
     }
 
     @Test
-    fun appsFittingOneScreenAreNotRepeated() {
-        // One app, exactly one screenful, and fewer than a screenful.
-        assertEquals(1, AppColumnRolling.repeatCount(1, 10))
-        assertEquals(1, AppColumnRolling.repeatCount(5, 5))
-        assertEquals(1, AppColumnRolling.repeatCount(5, 10))
-        assertEquals(5, AppColumnRolling.totalCells(5, 10))
-        assertEquals(0, AppColumnRolling.startPosition(5, 10))
-        assertEquals(0, AppColumnRolling.startPosition(1, 2))
+    fun richestStepReachesAboutTargetInWholeLaps() {
+        val rich = AppColumnRolling.BUDGET_STEPS.first()
+        // 7 apps: ceil(120/7)=18 laps (126 cells); 15 -> 8 laps; 30 -> 4; 100 -> min 3.
+        assertEquals(18, AppColumnRolling.repeatCount(7, rich))
+        assertEquals(8, AppColumnRolling.repeatCount(15, rich))
+        assertEquals(4, AppColumnRolling.repeatCount(30, rich))
+        assertEquals(3, AppColumnRolling.repeatCount(100, rich))
+        assertEquals(126, AppColumnRolling.totalCells(7, rich))
+        assertEquals(300, AppColumnRolling.totalCells(100, rich))
+        // Even a single app rolls to the target as whole laps.
+        assertEquals(120, AppColumnRolling.repeatCount(1, rich))
     }
 
     @Test
-    fun rollingReachesAboutTargetInWholeLaps() {
-        // 30 apps: 10 laps = exactly 300 cells.
-        assertEquals(10, AppColumnRolling.repeatCount(30, 10))
-        assertEquals(300, AppColumnRolling.totalCells(30, 10))
-        // 7 apps overflowing a 3-cell screen: ceil(300/7)=43 laps, 301 cells.
-        assertEquals(43, AppColumnRolling.repeatCount(7, 3))
-        assertEquals(301, AppColumnRolling.totalCells(7, 3))
-        // 3 apps in a 2-cell screen: 100 laps.
-        assertEquals(100, AppColumnRolling.repeatCount(3, 2))
-        // Whole laps only: total is always a multiple of the app count.
-        for (count in listOf(2, 7, 30, 100)) {
-            assertEquals(
-                0,
-                AppColumnRolling.totalCells(count, 2) % count,
-            )
+    fun ladderCutsCellsBeforeIconSizeAndNeverBelow24dp() {
+        val steps = AppColumnRolling.BUDGET_STEPS
+        assertEquals(40, steps.first().iconSizeDp)
+        assertEquals(AppColumnRolling.TARGET_CELLS, steps.first().targetCells)
+        // Icon sizes never grow and never drop below 24dp; no drop-list step.
+        assertTrue(steps.zipWithNext().all { (a, b) -> b.iconSizeDp <= a.iconSizeDp })
+        assertTrue(steps.all { it.iconSizeDp >= AppColumnRolling.ICON_SIZE_MIN_DP })
+        // Cell counts are non-increasing along the ladder for a mid-size list.
+        val cells = steps.map { AppColumnRolling.totalCells(30, it) }
+        assertEquals(listOf(120, 90, 90, 30, 30, 30), cells)
+        // Icons only shrink after the single-lap step is reached.
+        val firstReducedIcon = steps.indexOfFirst { it.iconSizeDp < 40 }
+        assertTrue(steps.take(firstReducedIcon).all { it.iconSizeDp == 40 })
+        assertTrue(steps.drop(firstReducedIcon).all { it.minRepeats == 1 })
+        assertEquals(24, steps.last().iconSizeDp)
+        assertEquals(1, steps.last().minRepeats)
+    }
+
+    @Test
+    fun startPositionIsFirstLapBoundaryPast24CellsWithLapBehind() {
+        // 7 apps x 18 laps: boundaries 0,7,14,21,28 -> start 28.
+        assertEquals(28, AppColumnRolling.startPosition(7, 126))
+        // 30 apps x 4 laps: first boundary >= 24 is 30.
+        assertEquals(30, AppColumnRolling.startPosition(30, 120))
+        // 100 apps x 3 laps: first boundary >= 24 is 100, one lap remains after.
+        assertEquals(100, AppColumnRolling.startPosition(100, 300))
+        // 1 app: start at cell 24.
+        assertEquals(24, AppColumnRolling.startPosition(1, 120))
+        // Single lap: no offset.
+        assertEquals(0, AppColumnRolling.startPosition(30, 30))
+        assertEquals(0, AppColumnRolling.startPosition(0, 0))
+        // Two laps of 7: boundary 0,7,14; first >=24 would exceed the list,
+        // clamped to the last boundary that still leaves one lap (7).
+        assertEquals(7, AppColumnRolling.startPosition(7, 14))
+        // Start is always a lap boundary with at least one lap behind it.
+        for ((apps, total) in listOf(7 to 126, 15 to 120, 30 to 120, 100 to 300, 1 to 120)) {
+            val start = AppColumnRolling.startPosition(apps, total)
+            assertEquals(0, start % apps)
+            assertTrue("apps=$apps start=$start total=$total", total - start >= apps)
+            assertTrue("apps=$apps start=$start", start >= 24 || total <= apps * 2)
         }
     }
 
     @Test
-    fun manyAppsKeepAtLeastThreeLaps() {
-        // 100 apps: ceil(300/100) = 3 laps already.
-        assertEquals(3, AppColumnRolling.repeatCount(100, 10))
-        assertEquals(300, AppColumnRolling.totalCells(100, 10))
-        // Beyond the target, the 3-lap minimum is what remains.
-        assertEquals(3, AppColumnRolling.repeatCount(101, 10))
-        assertEquals(303, AppColumnRolling.totalCells(101, 10))
-        assertEquals(3, AppColumnRolling.repeatCount(200, 10))
-        assertEquals(600, AppColumnRolling.totalCells(200, 10))
+    fun scrollTargetAlignsStartAtTop() {
+        // smoothScrollToPosition bottom-aligns the target: start + visible - 1.
+        assertEquals(39, AppColumnRolling.scrollTarget(28, 12, 126))
+        assertEquals(44, AppColumnRolling.scrollTarget(30, 15, 120))
+        // Clamped to the last cell.
+        assertEquals(119, AppColumnRolling.scrollTarget(110, 15, 120))
+        assertEquals(0, AppColumnRolling.scrollTarget(0, 1, 0))
     }
 
-    @Test
-    fun startPositionIsFirstAppOfMiddleLap() {
-        // 30 apps x 10 laps: middle lap (index 5) starts at cell 150.
-        assertEquals(150, AppColumnRolling.startPosition(30, 10))
-        // 100 apps x 3 laps: middle lap (index 1) starts at cell 100.
-        assertEquals(100, AppColumnRolling.startPosition(100, 10))
-        // 7 apps x 43 laps: lap 21 starts at 147.
-        assertEquals(147, AppColumnRolling.startPosition(7, 3))
-        // Start always lands on the first app of its lap.
-        assertEquals(
-            0,
-            AppColumnRolling.startPosition(30, 10) % 30,
-        )
-        // Room above and below is at least one full lap each way.
-        val start = AppColumnRolling.startPosition(30, 10)
-        assertTrue(start >= 30)
-        assertTrue(AppColumnRolling.totalCells(30, 10) - start >= 30)
-    }
+    private fun sig(
+        apps: List<String>,
+        marginDp: Int = 20,
+        shown: Boolean = true,
+        repeats: Int = 4,
+        widgetId: Int = 7,
+        w: Double = 360.0,
+        h: Double = 700.0,
+    ) = AppColumnRolling.signature(widgetId, w, h, marginDp, shown, repeats, apps)
 
     @Test
-    fun customTargetCellsAreHonored() {
-        assertEquals(4, AppColumnRolling.repeatCount(30, 10, targetCells = 110))
-        assertEquals(120, AppColumnRolling.totalCells(30, 10, targetCells = 110))
-        assertEquals(60, AppColumnRolling.startPosition(30, 10, targetCells = 110))
-    }
-
-    @Test
-    fun budgetStepsStartRichAndEndDropped() {
-        val steps = AppColumnRolling.BUDGET_STEPS
-        assertEquals(40, steps.first().iconSizeDp)
-        assertEquals(AppColumnRolling.TARGET_CELLS, steps.first().targetCells)
-        assertFalse(steps.first().dropList)
-        // Icon sizes never grow along the ladder; targets never grow either.
-        assertTrue(steps.zipWithNext().all { (a, b) -> b.iconSizeDp <= a.iconSizeDp })
-        assertTrue(steps.zipWithNext().all { (a, b) -> b.targetCells <= a.targetCells })
-        assertTrue(steps.last().dropList)
-    }
-
-    @Test
-    fun signatureIsStableAndSensitiveToListOrderAndSize() {
+    fun signatureIsStableAndSensitiveToEveryInput() {
         val apps = listOf("com.example.a/.Main", "com.example.b/.Main")
-        val sig = AppColumnRolling.signature(7, 360.0, 500.0, apps)
-        assertEquals(sig, AppColumnRolling.signature(7, 360.0, 500.0, apps))
-        // Order change is a different column.
-        assertFalse(sig == AppColumnRolling.signature(7, 360.0, 500.0, apps.reversed()))
-        // Added app, different entry size, different widget: all differ.
-        assertFalse(sig == AppColumnRolling.signature(7, 360.0, 500.0, apps + "com.example.c/.Main"))
-        assertFalse(sig == AppColumnRolling.signature(7, 360.0, 700.0, apps))
-        assertFalse(sig == AppColumnRolling.signature(8, 360.0, 500.0, apps))
-        // Empty column signature is well-defined and differs from non-empty.
-        assertFalse(sig == AppColumnRolling.signature(7, 360.0, 500.0, emptyList()))
+        val base = sig(apps)
+        assertEquals(base, sig(apps))
+        assertFalse(base == sig(apps.reversed()))
+        assertFalse(base == sig(apps + "com.example.c/.Main"))
+        assertFalse(base == sig(apps, marginDp = 12))
+        assertFalse(base == sig(apps, shown = false))
+        assertFalse(base == sig(apps, repeats = 3))
+        assertFalse(base == sig(apps, widgetId = 8))
+        assertFalse(base == sig(apps, h = 840.0))
+        assertFalse(base == sig(emptyList()))
     }
 
     @Test
     fun shouldResetScrollOnlyWhenSignatureChanges() {
-        val apps = listOf("com.example.a/.Main")
-        val sig = AppColumnRolling.signature(7, 360.0, 500.0, apps)
-        // First draw ever: reset to the middle lap.
-        assertTrue(AppColumnRolling.shouldResetScroll(null, sig))
-        // Ordinary re-render with the same column: keep scroll position.
-        assertFalse(AppColumnRolling.shouldResetScroll(sig, sig))
-        // Changed list/order/size: reset again.
-        val changed = AppColumnRolling.signature(7, 360.0, 500.0, apps.reversed() + "x")
-        assertTrue(AppColumnRolling.shouldResetScroll(sig, changed))
+        val s = sig(listOf("com.example.a/.Main"))
+        assertTrue(AppColumnRolling.shouldResetScroll(null, s))
+        assertFalse(AppColumnRolling.shouldResetScroll(s, s))
+        assertTrue(AppColumnRolling.shouldResetScroll(s, sig(listOf("com.example.b/.Main"))))
     }
 }

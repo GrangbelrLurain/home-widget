@@ -216,6 +216,13 @@
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="44"
+        android:orientation="horizontal">
+
+    <LinearLayout
+        android:id="@+id/column_schedule"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
         android:orientation="vertical">
 
             <TextView
@@ -4282,7 +4289,7 @@
                 android:layout_weight="1" />
     </LinearLayout>
 
-    <LinearLayout
+<LinearLayout
         android:id="@+id/section_app_shortcuts"
         android:layout_width="56dp"
         android:layout_height="match_parent"
@@ -4313,4 +4320,7 @@
 
     </LinearLayout>
 
+    </LinearLayout>
+
+    
 </LinearLayout>

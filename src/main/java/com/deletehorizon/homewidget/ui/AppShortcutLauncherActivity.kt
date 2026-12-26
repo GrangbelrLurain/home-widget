@@ -2,6 +2,7 @@ package com.deletehorizon.homewidget.ui
 
 import android.app.Activity
 import android.content.ComponentName
+import android.os.Build
 import android.os.Bundle
 import com.deletehorizon.homewidget.data.SettingsStore
 import com.deletehorizon.homewidget.widget.WidgetIntents
@@ -26,18 +27,25 @@ class AppShortcutLauncherActivity : Activity() {
         super.onCreate(savedInstanceState)
         val flat = intent?.getStringExtra(EXTRA_COMPONENT)
         val component = flat?.let { ComponentName.unflattenFromString(it) }
-        if (component != null &&
+        if (intent?.action == WidgetIntents.ACTION_LAUNCH_APP_SHORTCUT &&
+            component != null &&
             SettingsStore(this).load().appShortcutComponents.any { saved ->
                 ComponentName.unflattenFromString(saved) == component
             }
         ) {
             runCatching { startActivity(WidgetIntents.appIntent(component)) }
         }
+        // No transition animation for this invisible hop.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
         finish()
     }
 
     companion object {
         const val EXTRA_COMPONENT = "app_shortcut_component"
-        const val EXTRA_LABEL = "app_shortcut_label"
     }
 }

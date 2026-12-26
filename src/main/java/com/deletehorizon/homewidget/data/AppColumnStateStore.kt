@@ -21,6 +21,11 @@ class AppColumnStateStore(context: Context) {
         prefs.edit().putString(key, signature).apply()
     }
 
+    /** Forgets every signature (boot / package-replaced resets). */
+    fun clearAll() {
+        prefs.edit().clear().apply()
+    }
+
     fun clearWidget(widgetId: Int) {
         val prefix = "$widgetId@"
         val editor = prefs.edit()

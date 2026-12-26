@@ -44,14 +44,24 @@ object AppIcons {
             false
     }
 
+    // Running byte total of widgetCache, maintained incrementally on put/evict.
+    private var widgetCacheBytes: Long = 0
+
+    @Synchronized
+    private fun putCacheLocked(key: String, bitmap: Bitmap) {
+        widgetCache.put(key, bitmap)?.let { widgetCacheBytes -= it.byteCount }
+        widgetCacheBytes += bitmap.byteCount
+        evictLocked()
+    }
+
     @Synchronized
     private fun evictLocked() {
         while (widgetCache.isNotEmpty() &&
             (widgetCache.size > MAX_WIDGET_CACHE ||
-                widgetCache.values.sumOf { it.byteCount } > MAX_WIDGET_CACHE_BYTES)
+                widgetCacheBytes > MAX_WIDGET_CACHE_BYTES)
         ) {
             val eldest = widgetCache.keys.first()
-            widgetCache.remove(eldest)
+            widgetCache.remove(eldest)?.let { widgetCacheBytes -= it.byteCount }
         }
     }
 
@@ -120,7 +130,9 @@ object AppIcons {
 
     private fun evictLocked(flatComponent: String) {
         val prefix = "$flatComponent@"
-        widgetCache.keys.filter { it.startsWith(prefix) }.forEach { widgetCache.remove(it) }
+        widgetCache.keys.filter { it.startsWith(prefix) }.forEach { key ->
+            widgetCache.remove(key)?.let { widgetCacheBytes -= it.byteCount }
+        }
     }
 
     private fun cacheKey(component: ComponentName, lastUpdateTime: Long, sizePx: Int): String =
@@ -148,9 +160,53 @@ object AppIcons {
         val key = cacheKey(component, lastUpdate, sizePx)
         widgetCache[key]?.let { return it }
         val loaded = loadBitmap(context, component, sizePx) ?: return null
-        widgetCache[key] = loaded
-        evictLocked()
+        putCacheLocked(key, loaded)
         return loaded
+    }
+
+    /** One resolved shortcut for a single widget render (see [resolveIcon]). */
+    data class ResolvedIcon(
+        val component: ComponentName,
+        val label: String,
+        /** Icon drawn once at the full column size; smaller sizes are scaled from this in memory. */
+        val bitmap: Bitmap,
+    )
+
+    /**
+     * Resolves one shortcut for one widget render with a single package
+     * query: installed/enabled check, lastUpdateTime and label all come
+     * from that one PackageInfo, and the icon is loaded (or cache-hit) at
+     * [iconPx] exactly once. Null when the app is missing, disabled, its
+     * launcher activity is gone, or the icon cannot be drawn. Callers
+     * scale the returned bitmap in memory for smaller icon sizes instead
+     * of querying or caching per size.
+     */
+    @Synchronized
+    fun resolveIcon(context: Context, component: ComponentName, iconPx: Int): ResolvedIcon? {
+        val pm = context.packageManager
+        val packageInfo = try {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(component.packageName, PackageManager.GET_ACTIVITIES)
+        } catch (_: Exception) {
+            evictLocked(component.flattenToString())
+            return null
+        }
+        val activity = packageInfo.activities?.firstOrNull { info ->
+            info.packageName == component.packageName && info.name == component.className
+        }
+        if (activity == null || !activity.enabled) {
+            evictLocked(component.flattenToString())
+            return null
+        }
+        val label = runCatching { activity.loadLabel(pm).toString() }
+            .getOrDefault("").ifBlank { fallbackLabel(component) }
+        val key = cacheKey(component, packageInfo.lastUpdateTime, iconPx)
+        val bitmap = widgetCache[key] ?: run {
+            val loaded = loadBitmap(context, component, iconPx) ?: return null
+            putCacheLocked(key, loaded)
+            loaded
+        }
+        return ResolvedIcon(component, label, bitmap)
     }
 
     /**
@@ -175,13 +231,13 @@ object AppIcons {
     /** Seeds the widget cache (screenshot/test fakes); production entries come from [bitmap]. */
     @Synchronized
     internal fun seed(component: String, sizePx: Int, bitmap: Bitmap, lastUpdateTime: Long) {
-        widgetCache["$component@$lastUpdateTime@$sizePx"] = bitmap
-        evictLocked()
+        putCacheLocked("$component@$lastUpdateTime@$sizePx", bitmap)
     }
 
     @Synchronized
     internal fun clearCache() {
         widgetCache.clear()
+        widgetCacheBytes = 0
     }
 
     @Synchronized

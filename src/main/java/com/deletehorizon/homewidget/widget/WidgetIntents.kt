@@ -23,6 +23,9 @@ object WidgetIntents {
     const val ACTION_EVENT_ALARM = "com.deletehorizon.homewidget.ACTION_EVENT_ALARM"
     const val ACTION_REFRESH_EXPIRY = "com.deletehorizon.homewidget.ACTION_REFRESH_EXPIRY"
 
+    /** Fixed action on the app-column template; the trampoline requires it. */
+    const val ACTION_LAUNCH_APP_SHORTCUT = "com.deletehorizon.homewidget.ACTION_LAUNCH_APP_SHORTCUT"
+
     private fun activityPending(context: Context, intent: Intent, requestCode: Int): PendingIntent =
         PendingIntent.getActivity(
             context,
@@ -154,6 +157,10 @@ object WidgetIntents {
      */
     fun appColumnTemplatePending(context: Context, requestCode: Int): PendingIntent {
         val intent = Intent(context, AppShortcutLauncherActivity::class.java).apply {
+            // Fixed action: a fill-in intent cannot replace it (fillIn only
+            // supplies fields the template leaves unset), and the receiver
+            // verifies it, so a merged intent cannot be retargeted.
+            action = ACTION_LAUNCH_APP_SHORTCUT
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return PendingIntent.getActivity(
@@ -164,11 +171,10 @@ object WidgetIntents {
         )
     }
 
-    /** Per-item fill-in naming the tapped shortcut app (component + label). */
-    fun appShortcutFillInIntent(component: ComponentName, label: String): Intent =
+    /** Per-item fill-in naming the tapped shortcut app. */
+    fun appShortcutFillInIntent(component: ComponentName): Intent =
         Intent().apply {
             putExtra(AppShortcutLauncherActivity.EXTRA_COMPONENT, component.flattenToString())
-            putExtra(AppShortcutLauncherActivity.EXTRA_LABEL, label)
         }
 
     /** Shortcut tap: launch this explicit app component in a new task. */

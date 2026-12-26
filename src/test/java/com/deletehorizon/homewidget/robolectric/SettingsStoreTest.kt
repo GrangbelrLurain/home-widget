@@ -36,6 +36,29 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun sixShortcutSelectionFrom17IsKeptVerbatimAndRoundTrips() {
+        // A 1.7.x install saved six shortcuts newline-joined under
+        // app_shortcut_components with the other keys alongside. The
+        // unlimited column (1.8.0) must keep that selection and order.
+        val prefs = context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val six = WidgetFixtures.FAKE_SHORTCUTS
+        prefs.edit()
+            .putString("app_shortcut_components", six.joinToString("\n"))
+            .putBoolean("show_app_shortcuts", true)
+            .commit()
+        val store = SettingsStore(context)
+        assertEquals(six, store.load().appShortcutComponents)
+        // Load/save round-trip (as every settings save does) keeps all six.
+        store.save(store.load())
+        assertEquals(six, store.load().appShortcutComponents)
+        // And a seventh can now be appended without dropping any.
+        val seven = six + "com.example.fakeapp7/com.example.fakeapp7.Activity7"
+        store.save(store.load().copy(appShortcutComponents = seven))
+        assertEquals(seven, store.load().appShortcutComponents)
+    }
+
+    @Test
     fun freshInstallDefaultsToEmptyBaseUrl() {
         context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
             .edit().clear().commit()

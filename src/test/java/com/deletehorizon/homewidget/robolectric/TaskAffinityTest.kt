@@ -8,6 +8,7 @@ import com.deletehorizon.homewidget.R
 import com.deletehorizon.homewidget.pure.ItineraryItem
 import com.deletehorizon.homewidget.pure.ScheduleLogic
 import com.deletehorizon.homewidget.ui.AllAppsActivity
+import com.deletehorizon.homewidget.ui.AppShortcutLauncherActivity
 import com.deletehorizon.homewidget.ui.EventDetailActivity
 import com.deletehorizon.homewidget.ui.SettingsActivity
 import com.deletehorizon.homewidget.widget.WidgetIntents
@@ -55,6 +56,7 @@ class TaskAffinityTest {
         val settings = activityInfo(SettingsActivity::class.java)
         val detail = activityInfo(EventDetailActivity::class.java)
         val allApps = activityInfo(AllAppsActivity::class.java)
+        val trampoline = activityInfo(AppShortcutLauncherActivity::class.java)
 
         assertEquals(context.packageName, effectiveAffinity(settings))
         assertEquals(
@@ -66,11 +68,16 @@ class TaskAffinityTest {
             effectiveAffinity(allApps),
         )
         assertEquals(
-            3,
+            "com.deletehorizon.homewidget.appshortcut",
+            effectiveAffinity(trampoline),
+        )
+        assertEquals(
+            4,
             setOf(
                 effectiveAffinity(settings),
                 effectiveAffinity(detail),
                 effectiveAffinity(allApps),
+                effectiveAffinity(trampoline),
             ).size,
         )
 
@@ -78,6 +85,10 @@ class TaskAffinityTest {
         // Standard launch mode has no named constant: it is 0.
         assertEquals(0, settings.launchMode)
         assertEquals(0, allApps.launchMode)
+        assertEquals(0, trampoline.launchMode)
+        assertTrue(
+            trampoline.flags and ActivityInfo.FLAG_NO_HISTORY != 0,
+        )
 
         // Both transient screens stay out of recents; settings remains the
         // launcher screen and is untouched.
