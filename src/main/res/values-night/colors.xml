@@ -9,9 +9,9 @@
     <color name="event_button_filled_text_color">#FFFFFFFF</color>
     <color name="event_button_filled_disabled_text">#FF94A3B8</color>
     <color name="event_button_soft_bg">#FF2C333D</color>
-    <color name="event_button_soft_disabled_bg">#FF222832</color>
+    <color name="event_button_soft_disabled_bg">#FF232830</color>
     <color name="event_button_soft_text_color">#FFFFFFFF</color>
-    <color name="event_button_soft_disabled_text">#FF8A939E</color>
+    <color name="event_button_soft_disabled_text">#FF7C8592</color>
     <color name="event_button_accent">#FF8FB3FF</color>
     <color name="event_button_disabled_text">#FF8A939E</color>
     <color name="event_button_ripple">#338FB3FF</color>

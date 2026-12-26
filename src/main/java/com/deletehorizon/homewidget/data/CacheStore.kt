@@ -56,6 +56,14 @@ class CacheStore(context: Context) {
         get() = prefs.getString(KEY_REFRESH_RUN_ID, null)
         set(value) = prefs.edit().putString(KEY_REFRESH_RUN_ID, value).apply()
 
+    /** Stores the refresh start time and its owner run id in a single edit. */
+    fun saveRefreshMarker(startedAt: Instant, runId: String) {
+        prefs.edit()
+            .putLong(KEY_REFRESH_STARTED_AT, startedAt.toEpochMilli())
+            .putString(KEY_REFRESH_RUN_ID, runId)
+            .apply()
+    }
+
     /** Clears the marker only when [runId] is still the recorded owner. */
     fun clearRefreshMarkerIfOwner(runId: String?): Boolean {
         if (runId == null || refreshRunId != runId) return false

@@ -53,21 +53,20 @@ object WidgetIntents {
 
     /**
      * Schedule day-header tap: insert a new event starting on that header's
-     * date. The date is appended to the data URI (with the events dir type
-     * set explicitly) because extras do not distinguish PendingIntents:
-     * each date's tap is a different PendingIntent even at the same
-     * request code.
+     * date. The data URI stays the standard events dir URI (with its type
+     * set explicitly); dates are told apart by the intent identifier
+     * ("insert-<date>"), which is part of PendingIntent identity
+     * (filterEquals) unlike extras, so each date's tap is a different
+     * PendingIntent even at the same request code.
      */
     fun addEventIntent(
         date: LocalDate,
         now: Instant = Instant.now(),
     ): Intent {
         val range = CalendarInsert.rangeFor(date, now)
-        val dataUri = CalendarContract.Events.CONTENT_URI.buildUpon()
-            .appendPath(date.toString())
-            .build()
         return Intent(Intent.ACTION_INSERT).apply {
-            setDataAndType(dataUri, "vnd.android.cursor.dir/event")
+            setDataAndType(CalendarContract.Events.CONTENT_URI, "vnd.android.cursor.dir/event")
+            identifier = "insert-$date"
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, range.start.toEpochMilli())
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, range.end.toEpochMilli())
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

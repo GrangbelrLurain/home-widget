@@ -14,9 +14,9 @@
     <color name="event_button_filled_text_color">#FFFFFFFF</color>
     <color name="event_button_filled_disabled_text">#FF64748B</color>
     <color name="event_button_soft_bg">#FFE8EEF5</color>
-    <color name="event_button_soft_disabled_bg">#FFD5DDE8</color>
+    <color name="event_button_soft_disabled_bg">#FFEFF2F6</color>
     <color name="event_button_soft_text_color">#FF14181D</color>
-    <color name="event_button_soft_disabled_text">#FF6B7684</color>
+    <color name="event_button_soft_disabled_text">#FF98A2B0</color>
     <color name="event_button_accent">#FF1D4ED8</color>
     <color name="event_button_disabled_text">#FF6B7684</color>
     <color name="event_button_ripple">#331D4ED8</color>

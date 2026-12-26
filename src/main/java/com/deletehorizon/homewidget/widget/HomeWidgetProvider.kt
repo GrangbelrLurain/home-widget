@@ -50,8 +50,7 @@ class HomeWidgetProvider : AppWidgetProvider() {
                 val now = Instant.now()
                 if (!RefreshProgress.isActive(cache.refreshStartedAt, now)) {
                     val runId = UUID.randomUUID().toString()
-                    cache.refreshStartedAt = now
-                    cache.refreshRunId = runId
+                    cache.saveRefreshMarker(now, runId)
                     WidgetUpdater.updateAll(context, now)
                     // Re-render once the marker expires even if the worker dies.
                     WidgetUpdater.scheduleRefreshExpiry(

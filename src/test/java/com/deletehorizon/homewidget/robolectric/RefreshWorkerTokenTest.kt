@@ -162,4 +162,13 @@ class RefreshWorkerTokenTest {
         assertEquals(started, cache.refreshStartedAt)
         assertEquals("manual-2", cache.refreshRunId)
     }
+
+    @Test
+    fun saveRefreshMarkerStoresStartAndRunIdTogether() {
+        val cache = CacheStore(context)
+        val started = Instant.parse("2026-12-23T01:00:00Z")
+        cache.saveRefreshMarker(started, "manual-atomic")
+        assertEquals(started, cache.refreshStartedAt)
+        assertEquals("manual-atomic", cache.refreshRunId)
+    }
 }

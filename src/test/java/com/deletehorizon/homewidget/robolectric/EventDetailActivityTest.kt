@@ -641,4 +641,137 @@ class EventDetailActivityTest {
         sendNewIntent(activity, WidgetIntents.eventDetailIntent(context, ScheduleLogic.toUnified(itemB)))
         waitForTitle("둘째 일정 캐시3")
     }
+
+    @Test
+    fun newIntentMissingFromOldListShowsLoadingNotNotFound() {
+        val items = threeItems()
+        val activity = openDetail(items[0].item, items)
+        val missing = ScheduleLogic.toUnified(coordsItin())
+        sendNewIntent(activity, WidgetIntents.eventDetailIntent(context, missing))
+        // The item is absent from the currently loaded list: the sheet
+        // must wait in its loading state for the reload instead of
+        // immediately declaring it not found.
+        assertEquals(View.GONE, vis(activity, R.id.detail_not_found))
+        assertEquals(View.GONE, vis(activity, R.id.detail_scroll))
+        assertEquals("", text(activity, R.id.detail_position))
+    }
+
+    @Test
+    fun staleLoadFinishingLaterDoesNotOverwriteNewerLoad() {
+        val staleItem = coordsItin().copy(id = "fresh", title = "먼저 시작한 일정")
+        val freshItem = coordsItin().copy(id = "fresh", title = "나중 시작한 일정")
+        val staleAnnotated = annotated(listOf(staleItem), emptyList())
+        val freshAnnotated = annotated(listOf(freshItem), emptyList())
+        val activity = Robolectric.buildActivity(
+            EventDetailActivity::class.java,
+            WidgetIntents.eventDetailIntent(context, ScheduleLogic.toUnified(freshItem)),
+        ).create().start().resume().get()
+
+        val releaseStale = java.util.concurrent.CountDownLatch(1)
+        // First load starts and blocks; second load starts after it and
+        // completes first. Releasing the first load afterwards must not
+        // overwrite the newer result.
+        activity.startLoadInternal {
+            releaseStale.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            Triple(staleAnnotated, baseUrl, WidgetFixtures.NOW)
+        }
+        activity.startLoadInternal {
+            Triple(freshAnnotated, baseUrl, WidgetFixtures.NOW)
+        }
+        repeat(60) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            if (text(activity, R.id.detail_title) == "나중 시작한 일정") return@repeat
+            Thread.sleep(50)
+        }
+        assertEquals("나중 시작한 일정", text(activity, R.id.detail_title))
+
+        releaseStale.countDown()
+        Thread.sleep(500)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("나중 시작한 일정", text(activity, R.id.detail_title))
+    }
+
+    @Test
+    fun recreationRestoresDetailScrollAndItemChangeResetsIt() {
+        val items = annotated(listOf(coordsItin(), nameOnlyItin()), emptyList())
+        val intent = WidgetIntents.eventDetailIntent(context, items[0].item)
+        val controller = Robolectric.buildActivity(EventDetailActivity::class.java, intent)
+            .create().start().resume()
+        val first = controller.get()
+        first.showLoaded(items, baseUrl, WidgetFixtures.NOW)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        layoutDecor(first, 720, 500)
+        val scroll = first.findViewById<android.widget.ScrollView>(R.id.detail_scroll)
+        val maxScroll = scroll.getChildAt(0).height - scroll.height
+        assertTrue("detail content must be scrollable, max=$maxScroll", maxScroll > 20)
+        val target = maxScroll / 2
+        scroll.scrollTo(0, target)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(target, scroll.scrollY)
+
+        val outState = Bundle()
+        controller.saveInstanceState(outState).pause().stop().destroy()
+        val recreated = Robolectric.buildActivity(EventDetailActivity::class.java, intent)
+            .create(outState).start().resume().get()
+        recreated.showLoaded(items, baseUrl, WidgetFixtures.NOW)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        layoutDecor(recreated, 720, 500)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val recreatedScroll = recreated.findViewById<android.widget.ScrollView>(R.id.detail_scroll)
+        assertEquals(target, recreatedScroll.scrollY)
+
+        // Moving to another item resets to the top.
+        recreated.findViewById<Button>(R.id.button_next_detail).performClick()
+        assertEquals("박물관 관람", text(recreated, R.id.detail_title))
+        assertEquals(0, recreatedScroll.scrollY)
+    }
+
+    @Test
+    fun recreationRestoresListScrollPosition() {
+        val items = manyItems()
+        val controller = Robolectric.buildActivity(
+            EventDetailActivity::class.java,
+            WidgetIntents.scheduleListIntent(context),
+        ).create().start().resume()
+        val first = controller.get()
+        first.showLoaded(items, baseUrl, WidgetFixtures.NOW)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        layoutDecor(first, 720, 700)
+        val list = first.findViewById<ListView>(R.id.list_schedule)
+        list.setSelectionFromTop(3, 0)
+        layoutDecor(first, 720, 700)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(3, list.firstVisiblePosition)
+
+        val outState = Bundle()
+        controller.saveInstanceState(outState).pause().stop().destroy()
+        val recreated = Robolectric.buildActivity(
+            EventDetailActivity::class.java,
+            WidgetIntents.scheduleListIntent(context),
+        ).create(outState).start().resume().get()
+        recreated.showLoaded(items, baseUrl, WidgetFixtures.NOW)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        layoutDecor(recreated, 720, 700)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("전체 일정", text(recreated, R.id.detail_position))
+        assertEquals(3, recreated.findViewById<ListView>(R.id.list_schedule).firstVisiblePosition)
+    }
+
+    @Test
+    fun disabledPrevButtonIsPalerThanEnabledNext() {
+        val items = annotated(listOf(coordsItin(), nameOnlyItin()), emptyList())
+        val activity = openDetail(items[0].item, items)
+        val prev = activity.findViewById<Button>(R.id.button_prev_detail)
+        val next = activity.findViewById<Button>(R.id.button_next_detail)
+        assertFalse(prev.isEnabled)
+        assertTrue(next.isEnabled)
+        assertEquals(
+            androidx.core.content.ContextCompat.getColor(activity, R.color.event_button_soft_disabled_text),
+            prev.currentTextColor,
+        )
+        assertEquals(
+            androidx.core.content.ContextCompat.getColor(activity, R.color.event_button_soft_text_color),
+            next.currentTextColor,
+        )
+    }
 }

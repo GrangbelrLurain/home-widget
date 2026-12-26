@@ -12,6 +12,7 @@ import com.deletehorizon.homewidget.R
 import com.deletehorizon.homewidget.pure.LayoutModel
 import com.deletehorizon.homewidget.widget.WidgetIntents
 import com.deletehorizon.homewidget.widget.WidgetRenderer
+import com.deletehorizon.homewidget.work.WorkScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -154,10 +155,14 @@ class WidgetDetailTest {
         val intents = extractPendingIntents(rv).mapNotNull { savedIntentOf(it) }
         val inserts = intents.filter { it.action == Intent.ACTION_INSERT }
         assertEquals("insert intents: $inserts", 3, inserts.size)
-        assertEquals(3, inserts.map { it.dataString }.distinct().size)
+        // Data stays the exact standard events URI for every date; dates
+        // are distinguished by the intent identifier (part of
+        // PendingIntent identity), not by extras or the URI.
+        assertTrue(inserts.all { it.data == CalendarContract.Events.CONTENT_URI })
+        assertEquals(3, inserts.map { it.identifier }.distinct().size)
         fun beginFor(date: LocalDate): Long {
-            val intent = inserts.firstOrNull { it.data.toString().endsWith("/$date") }
-                ?: error("no insert intent for $date in ${inserts.map { it.data }}")
+            val intent = inserts.firstOrNull { it.identifier == "insert-$date" }
+                ?: error("no insert intent for $date in ${inserts.map { it.identifier }}")
             assertEquals("vnd.android.cursor.dir/event", intent.type)
             val begin = intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1L)
             val end = intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1L)
@@ -276,7 +281,8 @@ class WidgetDetailTest {
         assertTrue("marker must be set, was $startedAt", startedAt != null)
         assertTrue(
             "marker ${startedAt} outside [$before,$after]",
-            !startedAt!!.isBefore(before) && !startedAt.isAfter(after),
+            // Stored at millisecond precision, so allow 1ms truncation.
+            !startedAt!!.isBefore(before.minusMillis(1)) && !startedAt.isAfter(after),
         )
         val expiryAlarms = alarmShadow.scheduledAlarms.filter {
             savedIntentOf(it.operation)?.action == WidgetIntents.ACTION_REFRESH_EXPIRY
@@ -291,6 +297,35 @@ class WidgetDetailTest {
         // A second tap while the marker is fresh changes nothing.
         provider.onReceive(context, WidgetIntents.refreshIntent(context, 7))
         assertEquals(startedAt, cache.refreshStartedAt)
+    }
+
+    @Test
+    fun enqueueWithoutRunIdInheritsActiveManualRunId() {
+        val cache = com.deletehorizon.homewidget.data.CacheStore(context)
+        cache.saveRefreshMarker(java.time.Instant.now(), "manual-inherit")
+        val now = cache.refreshStartedAt!!
+        // Simulates onUpdate/onEnabled/settings calling enqueueImmediate
+        // with no run id while a manual refresh is still pending: the
+        // REPLACE run must inherit the manual run id, so the run that
+        // actually executes is the marker owner and clears it when done
+        // (instead of the marker lingering until the 30s expiry render).
+        // (The worker-side clearing itself is covered by the owner tests
+        // in RefreshWorkerTokenTest.)
+        assertEquals("manual-inherit", WorkScheduler.effectiveRunId(context, null, now))
+        assertEquals("manual-inherit", WorkScheduler.effectiveRunId(context, null, now.plusSeconds(29)))
+        // An explicitly supplied run id always wins.
+        assertEquals("explicit", WorkScheduler.effectiveRunId(context, "explicit", now))
+    }
+
+    @Test
+    fun enqueueWithoutRunIdIgnoresExpiredMarker() {
+        val cache = com.deletehorizon.homewidget.data.CacheStore(context)
+        cache.saveRefreshMarker(java.time.Instant.now().minusSeconds(31), "manual-old")
+        val oldStart = cache.refreshStartedAt!!
+        // An expired marker is not inherited: a new ownerless run must
+        // not become owner of a stale marker.
+        assertEquals(null, WorkScheduler.effectiveRunId(context, null, oldStart.plusSeconds(31)))
+        assertEquals(null, WorkScheduler.effectiveRunId(context, null, java.time.Instant.now()))
     }
 
     private fun savedIntentOf(pending: PendingIntent?): Intent? = runCatching {

@@ -12,8 +12,11 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.deletehorizon.homewidget.data.CacheStore
 import com.deletehorizon.homewidget.data.DeviceCalendarReader
 import com.deletehorizon.homewidget.data.UpdateStateStore
+import com.deletehorizon.homewidget.pure.RefreshProgress
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 object WorkScheduler {
@@ -90,9 +93,32 @@ object WorkScheduler {
         }
     }
 
+    /**
+     * The run id a new immediate run should carry: the supplied one if
+     * any, otherwise the still-active manual marker's owner. REPLACE must
+     * not orphan a manual refresh that is still pending, so callers that
+     * supply no run id (onUpdate/onEnabled/settings/boot) inherit the
+     * active manual run instead of replacing it with an ownerless run
+     * (which left the marker until the 30s expiry render).
+     */
+    internal fun effectiveRunId(
+        context: Context,
+        suppliedRunId: String?,
+        now: Instant = Instant.now(),
+    ): String? {
+        if (suppliedRunId != null) return suppliedRunId
+        val cache = CacheStore(context)
+        return if (RefreshProgress.isActive(cache.refreshStartedAt, now)) {
+            cache.refreshRunId
+        } else {
+            null
+        }
+    }
+
     fun enqueueImmediate(context: Context, runId: String? = null) {
+        val effectiveRunId = effectiveRunId(context, runId)
         val data = Data.Builder().putString(INPUT_MODE, MODE_FULL)
-        if (runId != null) data.putString(INPUT_RUN_ID, runId)
+        if (effectiveRunId != null) data.putString(INPUT_RUN_ID, effectiveRunId)
         val request = OneTimeWorkRequestBuilder<RefreshWorker>()
             .setInputData(data.build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)

@@ -109,6 +109,12 @@ class EventDetailActivity : AppCompatActivity() {
     private var listScrollIndex: Int = 0
     private var listScrollTop: Int = 0
 
+    /** Key of the item last bound in detail mode; null before the first bind. */
+    private var lastBoundKey: String? = null
+
+    /** Detail scroll offset restored after recreation; consumed on first bind. */
+    private var detailScrollYToRestore: Int = 0
+
     private var gestureStartedAtTop: Boolean = false
     private var swipeConsumed: Boolean = false
 
@@ -220,6 +226,7 @@ class EventDetailActivity : AppCompatActivity() {
         detailOpenedFromList = savedInstanceState?.getBoolean(KEY_STATE_FROM_LIST, false) ?: false
         listScrollIndex = savedInstanceState?.getInt(KEY_STATE_LIST_INDEX, 0) ?: 0
         listScrollTop = savedInstanceState?.getInt(KEY_STATE_LIST_TOP, 0) ?: 0
+        detailScrollYToRestore = savedInstanceState?.getInt(KEY_STATE_DETAIL_SCROLL_Y, 0) ?: 0
         showLoadingState()
         startLoad()
     }
@@ -230,19 +237,33 @@ class EventDetailActivity : AppCompatActivity() {
      * stale, so a slow earlier load can never overwrite a newer intent's
      * result when loads finish out of order.
      */
-    private fun startLoad() {
+    private fun startLoad() = startLoadInternal { loadScheduleFromCache() }
+
+    private suspend fun loadScheduleFromCache(): Triple<List<ScheduleLogic.Annotated>, String, Instant> {
+        val model = withContext(Dispatchers.IO) {
+            WidgetRenderer.buildModel(this@EventDetailActivity)
+        }
+        val annotated = withContext(Dispatchers.IO) {
+            WidgetRenderer.mergedAnnotated(model)
+        }
+        return Triple(annotated, model.prefs.baseUrl, model.now)
+    }
+
+    /**
+     * Internal seam so tests can complete loads out of order: each call
+     * cancels the previous job and bumps the generation, and completions
+     * whose generation is stale are discarded.
+     */
+    internal fun startLoadInternal(
+        loader: suspend () -> Triple<List<ScheduleLogic.Annotated>, String, Instant>,
+    ) {
         val generation = ++loadGeneration
         loadJob?.cancel()
         loadJob = lifecycleScope.launch {
-            val model = withContext(Dispatchers.IO) {
-                WidgetRenderer.buildModel(this@EventDetailActivity)
-            }
-            val annotated = withContext(Dispatchers.IO) {
-                WidgetRenderer.mergedAnnotated(model)
-            }
+            val (annotated, baseUrl, now) = withContext(Dispatchers.IO) { loader() }
             if (generation != loadGeneration) return@launch
             if (!injected && !isFinishing && !isDestroyed) {
-                applyLoadedData(annotated, model.prefs.baseUrl, model.now)
+                applyLoadedData(annotated, baseUrl, now)
             }
         }
     }
@@ -253,20 +274,39 @@ class EventDetailActivity : AppCompatActivity() {
         mode = modeFromIntent(intent)
         pendingKey = keyFromIntent(intent)
         detailOpenedFromList = false
-        if (loaded) bindFromState()
+        // A fresh intent starts the list at the top again.
+        listScrollIndex = 0
+        listScrollTop = 0
+        if (loaded) {
+            val missingFromOldList = mode == MODE_DETAIL && pendingKey != null &&
+                ScheduleLogic.indexOfStableKey(items.map { it.item }, pendingKey) < 0
+            if (missingFromOldList) {
+                // Not in the loaded list: stay in the loading state and let
+                // the reload below judge, instead of flashing not-found
+                // for an item the new cache may well contain.
+                showLoadingState()
+            } else {
+                bindFromState()
+            }
+        }
         // Always re-read the cache for the new intent; out-of-order
         // completions are discarded by generation in startLoad().
         startLoad()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (mode == MODE_LIST) captureListScroll()
+        if (mode == MODE_LIST) {
+            captureListScroll()
+        } else if (::detailScroll.isInitialized) {
+            detailScrollYToRestore = detailScroll.scrollY
+        }
         super.onSaveInstanceState(outState)
         outState.putString(KEY_STATE_MODE, mode)
         outState.putString(KEY_STATE_KEY, pendingKey ?: currentKey())
         outState.putBoolean(KEY_STATE_FROM_LIST, detailOpenedFromList)
         outState.putInt(KEY_STATE_LIST_INDEX, listScrollIndex)
         outState.putInt(KEY_STATE_LIST_TOP, listScrollTop)
+        outState.putInt(KEY_STATE_DETAIL_SCROLL_Y, detailScrollYToRestore)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -288,7 +328,7 @@ class EventDetailActivity : AppCompatActivity() {
             swipeConsumed = false
             val cancel = MotionEvent.obtain(ev.downTime, ev.eventTime, MotionEvent.ACTION_CANCEL, ev.x, ev.y, 0)
             try {
-                window?.decorView?.dispatchTouchEvent(cancel)
+                super.dispatchTouchEvent(cancel)
             } finally {
                 cancel.recycle()
             }
@@ -426,7 +466,18 @@ class EventDetailActivity : AppCompatActivity() {
     private fun bindDetailAt(index: Int) {
         val annotated = items[index]
         currentIndex = index
-        pendingKey = ScheduleLogic.stableKey(annotated.item)
+        val itemKey = ScheduleLogic.stableKey(annotated.item)
+        // Scroll resets to the top only when the item changes; rebinding
+        // the same item (reload, recreation) keeps its scroll position.
+        val itemChanged = itemKey != lastBoundKey
+        val restoreScrollY = when {
+            !itemChanged -> detailScroll.scrollY
+            detailScrollYToRestore > 0 -> detailScrollYToRestore
+            else -> 0
+        }
+        detailScrollYToRestore = 0
+        lastBoundKey = itemKey
+        pendingKey = itemKey
         val item = annotated.item
         val today = todayInKst(now)
 
@@ -501,7 +552,11 @@ class EventDetailActivity : AppCompatActivity() {
 
         prevButton.isEnabled = index > 0
         nextButton.isEnabled = index < items.lastIndex
-        detailScroll.scrollTo(0, 0)
+        // Keep the restore offset pending: updateSheetHeight() applies it
+        // once the laid-out scroll range allows it (scrollTo before the
+        // first layout would clamp against the child's initial height).
+        if (restoreScrollY > 0) detailScrollYToRestore = restoreScrollY
+        if (itemChanged && restoreScrollY == 0) detailScroll.scrollTo(0, 0)
         updateSheetHeight()
     }
 
@@ -572,13 +627,11 @@ class EventDetailActivity : AppCompatActivity() {
         } else {
             listView.visibility = View.VISIBLE
             listEmptyText.visibility = View.GONE
-            if (listScrollIndex > 0 || listScrollTop != 0) {
-                val index = listScrollIndex
-                val top = listScrollTop
-                listView.post { listView.setSelectionFromTop(index, top) }
-            }
         }
         updateSheetHeight()
+        if (items.isNotEmpty() && (listScrollIndex > 0 || listScrollTop != 0)) {
+            listView.setSelectionFromTop(listScrollIndex, listScrollTop)
+        }
     }
 
     /** Caps the scroll/list area so the fixed header and nav stay on screen at any size/font scale. */
@@ -617,6 +670,13 @@ class EventDetailActivity : AppCompatActivity() {
         if (lp.height != target) {
             lp.height = target
             detailScroll.layoutParams = lp
+        }
+        // Apply a pending scroll restoration once the laid-out range
+        // allows it; the global-layout listener re-calls this until then.
+        if (detailScrollYToRestore > 0) {
+            val y = detailScrollYToRestore
+            detailScroll.scrollTo(0, y)
+            if (detailScroll.scrollY == y) detailScrollYToRestore = 0
         }
     }
 
@@ -801,6 +861,7 @@ class EventDetailActivity : AppCompatActivity() {
         private const val KEY_STATE_FROM_LIST = "state_from_list"
         private const val KEY_STATE_LIST_INDEX = "state_list_index"
         private const val KEY_STATE_LIST_TOP = "state_list_top"
+        private const val KEY_STATE_DETAIL_SCROLL_Y = "state_detail_scroll_y"
 
         private const val VIEW_TYPE_HEADER = 0
         private const val VIEW_TYPE_ITEM = 1
