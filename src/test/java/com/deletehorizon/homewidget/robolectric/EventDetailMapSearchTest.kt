@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -101,14 +102,14 @@ class EventDetailMapSearchTest {
     private fun vis(activity: EventDetailActivity, id: Int): Int =
         activity.findViewById<View>(id).visibility
 
-    private fun searchRows(activity: EventDetailActivity): List<LinearLayout> {
+    private fun searchRows(activity: EventDetailActivity): List<ViewGroup> {
         val container = activity.findViewById<LinearLayout>(R.id.container_map_searches)
-        return (0 until container.childCount).map { container.getChildAt(it) as LinearLayout }
+        return (0 until container.childCount).map { container.getChildAt(it) as ViewGroup }
     }
 
-    private fun rowKeyword(row: LinearLayout): TextView = row.getChildAt(0) as TextView
+    private fun rowKeyword(row: ViewGroup): TextView = row.getChildAt(0) as TextView
 
-    private fun rowButtons(row: LinearLayout): List<Button> =
+    private fun rowButtons(row: ViewGroup): List<Button> =
         (1 until row.childCount).map { row.getChildAt(it) as Button }
 
     private fun layoutDecor(activity: EventDetailActivity, wPx: Int = 720, hPx: Int = 1280) {
@@ -287,33 +288,49 @@ class EventDetailMapSearchTest {
     }
 
     @Test
-    fun swipeToNextItemAlsoRebuildsSearchRows() {
+    fun swipeStartingOnSearchButtonNavigatesWithoutOpeningIt() {
         val withSearches = itin("s1", "첫 일정", mapSearches = searches("가상의 산길 공원"))
         val without = itin("s2", "둘째 일정", dayOffset = 1, mapSearches = emptyList())
         val items = annotated(listOf(withSearches, without))
         val activity = openDetail("s1", items)
         assertEquals(1, searchRows(activity).size)
+        layoutDecor(activity)
 
-        fun swipe(fromX: Float, toX: Float) {
-            val downTime = SystemClock.uptimeMillis()
-            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, fromX, 300f, 0)
-            val move = MotionEvent.obtain(downTime, downTime + 50, MotionEvent.ACTION_MOVE, (fromX + toX) / 2, 300f, 0)
-            val up = MotionEvent.obtain(downTime, downTime + 100, MotionEvent.ACTION_UP, toX, 300f, 0)
-            try {
-                activity.dispatchTouchEvent(down)
-                activity.dispatchTouchEvent(move)
-                activity.dispatchTouchEvent(up)
-            } finally {
-                down.recycle(); move.recycle(); up.recycle()
+        // Start the swipe on the search button itself: the sheet must
+        // navigate and the button must not also be clicked.
+        fun absCenter(v: View): Pair<Float, Float> {
+            var x = v.left + v.width / 2
+            var y = v.top + v.height / 2
+            var p = v.parent as? View
+            while (p != null) {
+                x += p.left
+                y += p.top
+                p = p.parent as? View
             }
-            shadowOf(android.os.Looper.getMainLooper()).idle()
+            return x.toFloat() to y.toFloat()
         }
+        val (cx, cy) = absCenter(rowButtons(searchRows(activity)[0])[0])
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0)
+        val move = MotionEvent.obtain(downTime, downTime + 50, MotionEvent.ACTION_MOVE, cx - 50f, cy, 0)
+        val up = MotionEvent.obtain(downTime, downTime + 100, MotionEvent.ACTION_UP, cx - 100f, cy, 0)
+        try {
+            activity.dispatchTouchEvent(down)
+            activity.dispatchTouchEvent(move)
+            activity.dispatchTouchEvent(up)
+        } finally {
+            down.recycle(); move.recycle(); up.recycle()
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
 
-        swipe(500f, 100f)
         assertEquals("둘째 일정", text(activity, R.id.detail_title))
         assertEquals(View.GONE, vis(activity, R.id.row_map_searches))
         assertEquals(0, searchRows(activity).size)
         assertEquals(View.GONE, vis(activity, R.id.row_map_buttons))
+        assertNull(
+            "search button under the swipe must not have been clicked",
+            shadowOf(activity).peekNextStartedActivity(),
+        )
     }
 
     @Test
@@ -355,6 +372,142 @@ class EventDetailMapSearchTest {
         assertTrue(rowButtons(row).all { it.width > 0 })
     }
 
+    @Test
+    fun storedLinkWithEmptyListKeepsMapButtonsWithoutSection() {
+        val item = itin(
+            "s1", "호텔 체크인",
+            mapUrl = "https://map.naver.com/p/search/x",
+            mapSearches = emptyList(),
+        )
+        val activity = openDetail("s1", annotated(listOf(item)))
+        assertEquals(View.GONE, vis(activity, R.id.row_map_searches))
+        assertEquals(View.VISIBLE, vis(activity, R.id.row_map_buttons))
+        assertEquals(
+            "네이버 지도",
+            activity.findViewById<Button>(R.id.button_naver_map).text.toString(),
+        )
+    }
+
+    @Test
+    fun coordinatesWithAbsentFieldKeepButtonsWithoutSection() {
+        val item = itin(
+            "s1", "호텔 체크인", lat = 37.5665, lng = 126.9780, mapSearches = null,
+        )
+        val activity = openDetail("s1", annotated(listOf(item)))
+        assertEquals(View.GONE, vis(activity, R.id.row_map_searches))
+        assertEquals(View.VISIBLE, vis(activity, R.id.row_map_buttons))
+        assertEquals(View.VISIBLE, vis(activity, R.id.row_route_buttons))
+    }
+
+    @Test
+    fun searchesWithoutAnyPlaceStillShowSection() {
+        val item = itin(
+            "s1", "자유 일정", place = null,
+            mapSearches = searches("가상의 공원"),
+        )
+        val activity = openDetail("s1", annotated(listOf(item)))
+        assertEquals(View.VISIBLE, vis(activity, R.id.row_map_searches))
+        assertEquals(1, searchRows(activity).size)
+        assertEquals(View.GONE, vis(activity, R.id.row_map_buttons))
+    }
+
+    @Test
+    fun normalWidthKeepsButtonsBesideKeyword() {
+        val item = itin("s1", "산책", mapSearches = searches("가상의 공원"))
+        val activity = openDetail("s1", annotated(listOf(item)))
+        val density = activity.resources.displayMetrics.density
+        layoutDecor(activity, (360 * density).toInt(), 1280)
+        val row = searchRows(activity).single()
+        val keyword = rowKeyword(row)
+        assertTrue("keyword width=${keyword.width}", keyword.width > 0)
+        val buttons = rowButtons(row)
+        // Same line as the keyword, pushed to the row's right edge.
+        assertTrue(
+            "button top=${buttons[0].top} keyword bottom=${keyword.bottom}",
+            buttons[0].top < keyword.bottom,
+        )
+        assertTrue(
+            "last button right=${buttons.last().right} row width=${row.width}",
+            buttons.last().right <= row.width && buttons.last().right >= row.width - 2,
+        )
+    }
+
+    @Test
+    fun threeButtonsWrapBelowKeywordOnNarrowSheet() {
+        val keyword = "가상의 공원"
+        val kakao = MapSearchEntry(
+            "KAKAO_MAP", "카카오 지도", keyword, "https://example.com/search?q=x", null,
+        )
+        val item = itin(
+            "s1", "산책",
+            mapSearches = listOf(naverEntry(keyword), googleEntry(keyword), kakao),
+        )
+        val activity = openDetail("s1", annotated(listOf(item)))
+        val density = activity.resources.displayMetrics.density
+        layoutDecor(activity, (300 * density).toInt(), 1280)
+        val row = searchRows(activity).single()
+        val keywordView = rowKeyword(row)
+        assertTrue("keyword width=${keywordView.width}", keywordView.width > 0)
+        val buttons = rowButtons(row)
+        assertEquals(listOf("네이버", "구글", "카카오"), buttons.map { it.text.toString() })
+        assertTrue(
+            "first button top=${buttons[0].top} must be below keyword bottom=${keywordView.bottom}",
+            buttons[0].top >= keywordView.bottom,
+        )
+        for (button in buttons) {
+            assertTrue(button.left >= 0 && button.right <= row.width)
+        }
+    }
+
+    @Test
+    fun largeFontAt320dpKeepsKeywordVisibleAndButtonsInsideRow() {
+        val item = itin(
+            "s1", "산책",
+            mapSearches = searches("가상의 산길 공원", "가상의 바닷가 카페"),
+        )
+        val activity = openDetail("s1", annotated(listOf(item)))
+        // Scale every inflated text size by 1.5 (as the font-1.5
+        // screenshot variant does), then lay out at 320dp wide: the
+        // rows must re-flow, never squeeze the keyword to zero or push
+        // a button outside the row.
+        fun scale(v: View) {
+            if (v is TextView) {
+                v.setTextSize(TypedValue.COMPLEX_UNIT_PX, v.textSize * 1.5f)
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) scale(v.getChildAt(i))
+        }
+        scale(activity.window.decorView)
+        val density = activity.resources.displayMetrics.density
+        layoutDecor(activity, (320 * density).toInt(), 1280)
+        assertEquals(2, searchRows(activity).size)
+        for (row in searchRows(activity)) {
+            val keywordView = rowKeyword(row)
+            assertTrue("keyword width=${keywordView.width}", keywordView.width > 0)
+            assertTrue(keywordView.right <= row.width)
+            for (button in rowButtons(row)) {
+                assertTrue(
+                    "button ${button.left}..${button.right} outside row width=${row.width}",
+                    button.left >= 0 && button.right <= row.width,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun tenDistinctKeywordsScroll() {
+        val entries = (1..10).map { naverEntry("가상의 검색어 $it") }
+        val item = itin("s1", "긴 목록", mapSearches = entries)
+        val activity = openDetail("s1", annotated(listOf(item)))
+        assertEquals(10, searchRows(activity).size)
+        layoutDecor(activity, 720, 500)
+        val scroll = activity.findViewById<android.widget.ScrollView>(R.id.detail_scroll)
+        assertTrue(
+            "content(${scroll.getChildAt(0).height}) must exceed viewport(${scroll.height})",
+            scroll.getChildAt(0).height > scroll.height,
+        )
+        assertTrue(scroll.canScrollVertically(1))
+    }
+
     // ---- opening ----
 
     @Test
@@ -369,12 +522,28 @@ class EventDetailMapSearchTest {
     }
 
     @Test
-    fun fallsBackToHrefWhenNoAppCanOpenAppHref() {
-        // Only a browser is installed: the nmap appHref cannot open.
-        registerSchemeHandler("https", "com.example.browser")
+    fun fallsBackToHrefWhenStartingAppHrefFails() {
+        // No resolveActivity pre-check any more: candidates are started
+        // in order and a failed start (no app can handle it) falls
+        // through to the href, exactly like the existing map buttons.
         val item = itin("s1", "산책", mapSearches = searches("가상의 산길 공원"))
         val activity = openDetail("s1", annotated(listOf(item)))
-        rowButtons(searchRows(activity)[0])[0].performClick()
+        val entry = item.mapSearches!!.first()
+        val attempts = mutableListOf<String>()
+        activity.openMapSearch(entry) { intent ->
+            attempts += intent.data.toString()
+            if (intent.data.toString().startsWith("nmap:")) {
+                throw android.content.ActivityNotFoundException()
+            }
+            activity.startActivity(intent)
+        }
+        assertEquals(
+            listOf(
+                entry.appHref,
+                "https://map.naver.com/p/search/${MapLinks.encode("가상의 산길 공원")}",
+            ),
+            attempts,
+        )
         val started = shadowOf(activity).nextStartedActivity
         assertEquals(
             "https://map.naver.com/p/search/${MapLinks.encode("가상의 산길 공원")}",
@@ -386,6 +555,21 @@ class EventDetailMapSearchTest {
         val searchIndex = content.indexOfChild(activity.findViewById<View>(R.id.row_map_searches))
         val externalIndex = content.indexOfChild(activity.findViewById<View>(R.id.button_open_external))
         assertTrue("search=$searchIndex external=$externalIndex", searchIndex in 0 until externalIndex)
+    }
+
+    @Test
+    fun allStartsFailingShowsToastAndStartsNothing() {
+        val item = itin("s1", "산책", mapSearches = searches("가상의 산길 공원"))
+        val activity = openDetail("s1", annotated(listOf(item)))
+        val entry = item.mapSearches!!.first()
+        activity.openMapSearch(entry) {
+            throw android.content.ActivityNotFoundException()
+        }
+        assertNull(shadowOf(activity).peekNextStartedActivity())
+        assertEquals(
+            "지도 앱을 열 수 없습니다",
+            org.robolectric.shadows.ShadowToast.getTextOfLatestToast(),
+        )
     }
 
     @Test
@@ -403,6 +587,9 @@ class EventDetailMapSearchTest {
 
     @Test
     fun disallowedAppHrefSchemeIsRejectedAtOpenTime() {
+        // A javascript: handler really is installed, yet the entry must
+        // still refuse it and open the https href instead.
+        registerSchemeHandler("javascript", "com.example.script")
         registerSchemeHandler("https", "com.example.browser")
         // Hand-built past the parser: open-time checks must still refuse it.
         val badEntry = MapSearchEntry(
@@ -418,9 +605,30 @@ class EventDetailMapSearchTest {
     }
 
     @Test
+    fun intentSchemeAppHrefIsRejectedAtOpenTime() {
+        registerSchemeHandler("intent", "com.example.intent")
+        registerSchemeHandler("https", "com.example.browser")
+        val badEntry = MapSearchEntry(
+            type = "NAVER_MAP", label = "네이버 지도", keyword = "가상의 공원",
+            href = "https://map.naver.com/p/search/x",
+            appHref = "intent://x#Intent;scheme=https;end",
+        )
+        val item = itin("s1", "산책", mapSearches = listOf(badEntry))
+        val activity = openDetail("s1", annotated(listOf(item)))
+        rowButtons(searchRows(activity)[0])[0].performClick()
+        val started = shadowOf(activity).nextStartedActivity
+        assertEquals("https://map.naver.com/p/search/x", started.data.toString())
+    }
+
+    @Test
     fun nothingOpenableStartsNoIntent() {
-        // appHref scheme is refused outright; the href scheme (nmap) has
-        // no installed handler in this sandbox.
+        // tel/javascript/intent handlers really are installed, yet a
+        // tel: appHref and an nmap: href (href must be https) are both
+        // refused at open time, so nothing starts at all.
+        registerSchemeHandler("tel", "com.example.dialer")
+        registerSchemeHandler("javascript", "com.example.script")
+        registerSchemeHandler("intent", "com.example.intent")
+        registerSchemeHandler("nmap", "com.example.nmap")
         val badEntry = MapSearchEntry(
             type = "NAVER_MAP", label = "네이버 지도", keyword = "가상의 공원",
             href = "nmap://search?query=x",

@@ -383,6 +383,38 @@ class WidgetScreenshotTest {
             density = 2f
         }
         val (regular, bold) = screenshotFonts()
+        val annotated = mapSearchWalkAnnotated()
+        renderDetailScreenshot(
+            "event_detail_map_searches.png", annotated[0].item, annotated, regular, bold,
+        )
+    }
+
+    /**
+     * The same two-keyword sheet at 1.5x font scale on a 320dp-wide
+     * screen: search rows must wrap their buttons below the keyword
+     * instead of clipping. Written outside the repo (system temp dir)
+     * because it is a layout check, not a shipped screenshot.
+     */
+    @Test
+    fun renderEventDetailMapSearchesFont15TmpScreenshot() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val (regular, bold) = screenshotFonts()
+        val annotated = mapSearchWalkAnnotated()
+        val outFile = File(
+            System.getProperty("java.io.tmpdir") ?: "/tmp",
+            "event_detail_map_searches_font15.png",
+        )
+        renderDetailScreenshot(
+            "event_detail_map_searches_font15.png", annotated[0].item, annotated, regular, bold,
+            widthPx = 640, heightPx = 1800, fontScale = 1.5f, outFile = outFile,
+        )
+    }
+
+    private fun mapSearchWalkAnnotated(): List<ScheduleLogic.Annotated> {
         fun naver(keyword: String) = MapSearchEntry(
             "NAVER_MAP", "네이버 지도", keyword,
             "https://map.naver.com/p/search/${MapLinks.encode(keyword)}",
@@ -400,12 +432,9 @@ class WidgetScreenshotTest {
             "https://home-lab.example.com/trips/tt/itinerary/s3",
             mapSearches = keywords.flatMap { listOf(naver(it), google(it)) },
         )
-        val annotated = ScheduleLogic.annotate(
+        return ScheduleLogic.annotate(
             ScheduleLogic.merge(listOf(walk), emptyList(), today = WidgetFixtures.TODAY),
             WidgetFixtures.NOW,
-        )
-        renderDetailScreenshot(
-            "event_detail_map_searches.png", annotated[0].item, annotated, regular, bold,
         )
     }
 
@@ -433,6 +462,7 @@ class WidgetScreenshotTest {
         widthPx: Int = 720,
         heightPx: Int = 1280,
         fontScale: Float? = null,
+        outFile: File? = null,
     ) {
         val outDir = screenshotsDir()
         val intent = WidgetIntents.eventDetailIntent(context, target)
@@ -462,7 +492,7 @@ class WidgetScreenshotTest {
         decor.layout(0, 0, widthPx, heightPx)
         activity.updateSheetHeight()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        drawActivityToPng(decor, widthPx, heightPx, Bg.BUSY, File(outDir, fileName))
+        drawActivityToPng(decor, widthPx, heightPx, Bg.BUSY, outFile ?: File(outDir, fileName))
         controller.pause().stop().destroy()
     }
 

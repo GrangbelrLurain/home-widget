@@ -101,23 +101,26 @@ object DashboardParser {
         val out = mutableListOf<MapSearchEntry>()
         for (i in 0 until arr.length()) {
             val e = arr.optJSONObject(i) ?: continue
-            val keyword = e.optStringOrNull("keyword")?.trim() ?: continue
+            // Only real strings are accepted here (unlike the older
+            // fields above, numbers/booleans must not be coerced).
+            val keyword = e.optStrictString("keyword")?.trim() ?: continue
             if (keyword.isEmpty() || keyword.length > 60) continue
-            val label = e.optStringOrNull("label")?.trim() ?: continue
+            val label = e.optStrictString("label")?.trim() ?: continue
             if (label.isEmpty()) continue
-            val href = e.optStringOrNull("href")?.trim() ?: continue
+            val href = e.optStrictString("href")?.trim() ?: continue
             if (!MapLinks.isHttpsMapSearchHref(href)) continue
-            val appHref = e.optStringOrNull("appHref")?.trim()
+            val appHref = e.optStrictString("appHref")?.trim()
                 ?.takeIf { MapLinks.isAllowedMapSearchOpenUrl(it) }
             out += MapSearchEntry(
-                type = e.optStringOrNull("type")?.trim().orEmpty(),
+                type = e.optStrictString("type")?.trim().orEmpty(),
                 label = label,
                 keyword = keyword,
                 href = href,
                 appHref = appHref,
             )
+            if (out.size >= 10) break
         }
-        return out.take(10)
+        return out
     }
 
     private fun parseTime(s: String): LocalTime? {
@@ -128,6 +131,9 @@ object DashboardParser {
             null
         }
     }
+
+    /** The value only when it is an actual JSON string (no coercion). */
+    private fun JSONObject.optStrictString(key: String): String? = opt(key) as? String
 
     private fun JSONObject.optStringOrNull(key: String): String? {
         if (!has(key) || isNull(key)) return null

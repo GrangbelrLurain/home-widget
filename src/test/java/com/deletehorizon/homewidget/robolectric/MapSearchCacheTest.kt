@@ -77,6 +77,39 @@ class MapSearchCacheTest {
     }
 
     @Test
+    fun newerResponseOverOldCacheReplacesSearches() {
+        val cache = CacheStore(context)
+        fun mergedSearches() = WidgetRenderer.mergedAnnotated(
+            WidgetRenderer.buildModel(context).copy(now = WidgetFixtures.NOW),
+        ).single().item.mapSearches
+
+        // 1.6.0-era cache body: no mapSearches field at all.
+        cache.saveGoodDashboard(dashboardJson(""), Instant.now())
+        assertNull(mergedSearches())
+
+        // A 1.7.0 response overwrites the old cache body.
+        cache.saveGoodDashboard(
+            dashboardJson(
+                ""","mapSearches":[{"type":"NAVER_MAP","label":"네이버 지도","keyword":"가상의 공원","href":"https://map.naver.com/p/search/x","appHref":"nmap://search?query=x"}]""",
+            ),
+            Instant.now(),
+        )
+        assertEquals(
+            listOf(
+                MapSearchEntry(
+                    "NAVER_MAP", "네이버 지도", "가상의 공원",
+                    "https://map.naver.com/p/search/x", "nmap://search?query=x",
+                ),
+            ),
+            mergedSearches(),
+        )
+
+        // A later response with searches turned off overwrites again.
+        cache.saveGoodDashboard(dashboardJson(""","mapSearches":[]"""), Instant.now())
+        assertEquals(emptyList<MapSearchEntry>(), mergedSearches())
+    }
+
+    @Test
     fun deviceCalendarItemsHaveNoMapSearches() {
         val device = com.deletehorizon.homewidget.pure.DeviceEventRaw(
             9, "회의",

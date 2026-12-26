@@ -2,7 +2,6 @@ package com.deletehorizon.homewidget.pure
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -143,30 +142,37 @@ class MapSearchDisplayTest {
     }
 
     @Test
-    fun selectFallsBackWhenNoAppCanOpenAppHref() {
-        // Naver app installed: appHref wins.
-        assertEquals(
-            "nmap://search?query=x",
-            MapLinks.selectMapSearchUrl(entry()) { true },
+    fun hrefTargetMustBeHttpsEvenWhenHandBuilt() {
+        // href is the web fallback: an nmap (or any non-https) href is
+        // never an open target, unlike appHref.
+        assertTrue(
+            MapLinks.mapSearchOpenTargets(
+                entry(href = "nmap://search?query=x", appHref = null),
+            ).isEmpty(),
         )
-        // No app for nmap: href wins.
         assertEquals(
-            "https://map.naver.com/p/search/x",
-            MapLinks.selectMapSearchUrl(entry()) { it.startsWith("https:") },
+            listOf("nmap://search?query=x"),
+            MapLinks.mapSearchOpenTargets(
+                entry(href = "nmap://search?query=x", appHref = "nmap://search?query=x"),
+            ),
         )
-        // Nothing can open either: no target.
-        assertNull(MapLinks.selectMapSearchUrl(entry()) { false })
+        // A disallowed appHref drops out, leaving the https href.
+        assertEquals(
+            listOf("https://map.naver.com/p/search/x"),
+            MapLinks.mapSearchOpenTargets(entry(appHref = "javascript:alert(1)")),
+        )
     }
 
     @Test
-    fun selectNeverOffersDisallowedSchemesToTheOpener() {
-        val seen = mutableListOf<String>()
-        val selected = MapLinks.selectMapSearchUrl(entry(appHref = "javascript:alert(1)")) { url ->
-            seen += url
-            true
-        }
-        assertEquals("https://map.naver.com/p/search/x", selected)
-        assertEquals(listOf("https://map.naver.com/p/search/x"), seen)
+    fun nmapTargetsNeedAnAuthority() {
+        assertTrue(MapLinks.isAllowedMapSearchOpenUrl("nmap://search?query=x"))
+        assertFalse(MapLinks.isAllowedMapSearchOpenUrl("nmap://"))
+        assertFalse(MapLinks.isAllowedMapSearchOpenUrl("nmap:///path"))
+        assertFalse(MapLinks.isAllowedMapSearchOpenUrl("nmap:search"))
+        assertEquals(
+            listOf("https://map.naver.com/p/search/x"),
+            MapLinks.mapSearchOpenTargets(entry(appHref = "nmap://")),
+        )
     }
 
     // ---- plan-button visibility combinations ----

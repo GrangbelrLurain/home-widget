@@ -1,11 +1,13 @@
 package com.deletehorizon.homewidget.ui
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -19,6 +21,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatButton
 import android.view.GestureDetector
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -43,6 +46,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import kotlin.math.roundToInt
 
 /**
  * Schedule detail bottom sheet (and, in list mode, the full schedule list).
@@ -610,11 +614,14 @@ class EventDetailActivity : AppCompatActivity() {
     /**
      * Rebuilds the «지도 검색어» section for [item] from scratch, so
      * paging to another item never leaves the previous item's rows
-     * behind. Entries sharing a keyword share one row: the keyword text
-     * (at most two lines, ellipsized) takes the remaining width while
-     * the per-kind buttons keep their size and a 48dp touch height.
-     * The section lives inside the detail scroll view, so ten entries
-     * simply scroll with the rest of the sheet.
+     * behind. Entries sharing a keyword share one row (see
+     * [MapSearchRowLayout]): at normal widths the keyword text (at most
+     * two lines, ellipsized) takes the remaining width and the per-kind
+     * buttons sit beside it at the right edge, but when they do not fit
+     * (narrow sheet, large font, three or more buttons, long labels)
+     * the buttons wrap below the keyword instead of being squeezed out
+     * or clipped. The section lives inside the detail scroll view, so
+     * ten entries simply scroll with the rest of the sheet.
      */
     private fun bindMapSearches(item: UnifiedScheduleItem) {
         mapSearchContainer.removeAllViews()
@@ -623,15 +630,16 @@ class EventDetailActivity : AppCompatActivity() {
             mapSearchRow.visibility = View.GONE
             return
         }
-        val density = resources.displayMetrics.density.coerceAtLeast(0.1f)
-        fun dp(value: Float): Int = (value * density).toInt()
+        fun dp(value: Float): Int = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value,
+            resources.displayMetrics,
+        ).roundToInt()
         val primary = ContextCompat.getColor(this, R.color.event_text_primary)
         val groups = MapLinks.groupMapSearchesByKeyword(searches)
         for ((groupIndex, group) in groups.withIndex()) {
             val (keyword, entries) = group
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            val row = MapSearchRowLayout(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -647,15 +655,14 @@ class EventDetailActivity : AppCompatActivity() {
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(48f)
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
+                layoutParams = ViewGroup.MarginLayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    1f,
-                ).apply { marginEnd = dp(8f) }
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
             }
             row.addView(keywordView)
-            for ((buttonIndex, entry) in entries.withIndex()) {
-                val button = Button(this).apply {
+            for (entry in entries) {
+                val button = AppCompatButton(this).apply {
                     text = MapLinks.mapSearchButtonLabel(entry.label)
                     contentDescription = MapLinks.mapSearchContentDescription(entry)
                     background = ContextCompat.getDrawable(
@@ -675,13 +682,11 @@ class EventDetailActivity : AppCompatActivity() {
                     minHeight = dp(48f)
                     minimumHeight = dp(48f)
                     minWidth = dp(48f)
-                    setPadding(dp(16f), 0, dp(16f), 0)
-                    layoutParams = LinearLayout.LayoutParams(
+                    setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+                    layoutParams = ViewGroup.MarginLayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply {
-                        if (buttonIndex > 0) marginStart = dp(8f)
-                    }
+                    )
                 }
                 button.setOnClickListener { openMapSearch(entry) }
                 row.addView(button)
@@ -697,34 +702,26 @@ class EventDetailActivity : AppCompatActivity() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
-    /** True when some installed app can open [url] (scheme re-checked here). */
-    private fun canOpenMapSearchUrl(url: String): Boolean {
-        if (!MapLinks.isAllowedMapSearchOpenUrl(url)) return false
-        return try {
-            packageManager.resolveActivity(mapSearchViewIntent(url), 0) != null
-        } catch (_: Exception) {
-            false
-        }
-    }
-
     /**
-     * Opens a server search entry without building any URL: the first
-     * allowed target (appHref, then href) that an installed app can
-     * open wins; a target whose start fails falls through to the next.
-     * When nothing can be opened, the usual unavailable notice shows.
+     * Opens a server search entry without building any URL, mirroring
+     * [openMapAction]: each allowed candidate (appHref, then href — see
+     * [MapLinks.mapSearchOpenTargets]) is started in order and a start
+     * that fails (no app can handle it) falls through to the next
+     * candidate. No resolveActivity pre-check: match results depend on
+     * package visibility, while starting an implicit VIEW intent does
+     * not. When nothing can be opened, the usual unavailable notice
+     * shows. [starter] is a test seam for simulating a failed start.
      */
-    internal fun openMapSearch(entry: MapSearchEntry) {
-        val tried = mutableSetOf<String>()
-        while (true) {
-            val url = MapLinks.selectMapSearchUrl(entry) { candidate ->
-                candidate !in tried && canOpenMapSearchUrl(candidate)
-            } ?: break
-            tried += url
+    internal fun openMapSearch(
+        entry: MapSearchEntry,
+        starter: (Intent) -> Unit = { startActivity(it) },
+    ) {
+        for (url in MapLinks.mapSearchOpenTargets(entry)) {
             try {
-                startActivity(mapSearchViewIntent(url))
+                starter(mapSearchViewIntent(url))
                 return
             } catch (_: Exception) {
-                // This target could not be started after all: try the next.
+                // This candidate could not be started: try the next.
             }
         }
         Toast.makeText(this, "지도 앱을 열 수 없습니다", Toast.LENGTH_SHORT).show()
@@ -983,6 +980,164 @@ class EventDetailActivity : AppCompatActivity() {
             }
         }
 
+    }
+
+    /**
+     * One map-search keyword row: child 0 is the keyword text, the rest
+     * are its per-kind buttons. When keyword and buttons fit on one
+     * line they share it exactly as a weighted horizontal layout would
+     * (keyword stretched to the remaining width, buttons at the right
+     * edge). When they do not fit, the keyword takes the full width on
+     * top (still at most two ellipsized lines) and the buttons flow
+     * onto lines below it, so neither the keyword nor any button is
+     * ever squeezed to nothing or clipped outside the row. Decisions
+     * are made here at measure time, so font scale and sheet resizing
+     * re-flow the row on the next layout pass.
+     */
+    private class MapSearchRowLayout(context: Context) : ViewGroup(context) {
+
+        private var stacked: Boolean = false
+        private var buttonLines: List<List<View>> = emptyList()
+        private var gapPx: Int = 0
+
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            val widthMode = MeasureSpec.getMode(widthSpec)
+            val specWidth = MeasureSpec.getSize(widthSpec)
+            gapPx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                8f,
+                resources.displayMetrics,
+            ).roundToInt()
+            val padH = paddingLeft + paddingRight
+            val available = if (widthMode == MeasureSpec.UNSPECIFIED) {
+                Int.MAX_VALUE / 4
+            } else {
+                (specWidth - padH).coerceAtLeast(0)
+            }
+            val keyword = getChildAt(0)
+            if (keyword == null) {
+                setMeasuredDimension(specWidth, paddingTop + paddingBottom)
+                return
+            }
+            val buttons = (1 until childCount)
+                .map { getChildAt(it) }
+                .filter { it.visibility != View.GONE }
+            val heightSpecUnspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            fun atMostOf(value: Int): Int =
+                MeasureSpec.makeMeasureSpec(value.coerceAtLeast(0), MeasureSpec.AT_MOST)
+
+            measureChild(keyword, atMostOf(available), heightSpecUnspecified)
+            val keywordNatural = keyword.measuredWidth
+            for (button in buttons) {
+                measureChild(button, atMostOf(available), heightSpecUnspecified)
+            }
+            val buttonsWidth = buttons.sumOf { it.measuredWidth } +
+                gapPx * (buttons.size - 1).coerceAtLeast(0)
+            val keywordButtonGap = if (buttons.isEmpty()) 0 else gapPx
+            stacked = buttons.isNotEmpty() &&
+                keywordNatural + keywordButtonGap + buttonsWidth > available
+
+            val contentHeight: Int
+            if (!stacked) {
+                val keywordWidth = if (widthMode == MeasureSpec.UNSPECIFIED) {
+                    keywordNatural
+                } else {
+                    (available - keywordButtonGap - buttonsWidth).coerceAtLeast(0)
+                }
+                keyword.measure(
+                    MeasureSpec.makeMeasureSpec(keywordWidth, MeasureSpec.EXACTLY),
+                    heightSpecUnspecified,
+                )
+                buttonLines = listOf(buttons)
+                val lineHeight = maxOf(
+                    keyword.measuredHeight,
+                    buttons.maxOfOrNull { it.measuredHeight } ?: 0,
+                )
+                contentHeight = lineHeight
+            } else {
+                keyword.measure(
+                    MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY),
+                    heightSpecUnspecified,
+                )
+                val lines = mutableListOf<MutableList<View>>()
+                var current = mutableListOf<View>()
+                var used = 0
+                for (button in buttons) {
+                    val needed = button.measuredWidth + if (current.isEmpty()) 0 else gapPx
+                    if (current.isNotEmpty() && used + needed > available) {
+                        lines += current
+                        current = mutableListOf()
+                        used = 0
+                    }
+                    current += button
+                    used += button.measuredWidth + if (current.size > 1) gapPx else 0
+                }
+                if (current.isNotEmpty()) lines += current
+                buttonLines = lines
+                contentHeight = keyword.measuredHeight + gapPx + lines.sumOf { line ->
+                    line.maxOfOrNull { it.measuredHeight } ?: 0
+                } + gapPx * (lines.size - 1).coerceAtLeast(0)
+            }
+            val desiredWidth = if (widthMode == MeasureSpec.UNSPECIFIED) {
+                padH + keyword.measuredWidth + keywordButtonGap + buttonsWidth
+            } else {
+                specWidth
+            }
+            setMeasuredDimension(
+                resolveSize(desiredWidth, widthSpec),
+                resolveSize(paddingTop + paddingBottom + contentHeight, heightSpec),
+            )
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val keyword = getChildAt(0) ?: return
+            if (!stacked) {
+                val buttons = buttonLines.firstOrNull().orEmpty()
+                val lineHeight = maxOf(
+                    keyword.measuredHeight,
+                    buttons.maxOfOrNull { it.measuredHeight } ?: 0,
+                )
+                var x = paddingLeft
+                val keywordTop = paddingTop + (lineHeight - keyword.measuredHeight) / 2
+                keyword.layout(x, keywordTop, x + keyword.measuredWidth, keywordTop + keyword.measuredHeight)
+                x += keyword.measuredWidth + gapPx
+                for (button in buttons) {
+                    val top = paddingTop + (lineHeight - button.measuredHeight) / 2
+                    button.layout(x, top, x + button.measuredWidth, top + button.measuredHeight)
+                    x += button.measuredWidth + gapPx
+                }
+            } else {
+                keyword.layout(
+                    paddingLeft,
+                    paddingTop,
+                    paddingLeft + keyword.measuredWidth,
+                    paddingTop + keyword.measuredHeight,
+                )
+                var y = paddingTop + keyword.measuredHeight + gapPx
+                for (line in buttonLines) {
+                    val lineHeight = line.maxOfOrNull { it.measuredHeight } ?: 0
+                    var x = paddingLeft
+                    for (button in line) {
+                        val top = y + (lineHeight - button.measuredHeight) / 2
+                        button.layout(x, top, x + button.measuredWidth, top + button.measuredHeight)
+                        x += button.measuredWidth + gapPx
+                    }
+                    y += lineHeight + gapPx
+                }
+            }
+        }
+
+        override fun generateDefaultLayoutParams(): LayoutParams =
+            MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+
+        override fun generateLayoutParams(attrs: android.util.AttributeSet): LayoutParams =
+            MarginLayoutParams(context, attrs)
+
+        override fun generateLayoutParams(p: LayoutParams): LayoutParams =
+            MarginLayoutParams(p)
+
+        override fun checkLayoutParams(p: LayoutParams): Boolean =
+            p is MarginLayoutParams
     }
 
     companion object {

@@ -94,6 +94,32 @@ class DashboardMapSearchesTest {
     }
 
     @Test
+    fun nonStringFieldValuesAreNotCoerced() {
+        // Numbers/booleans in mapSearches elements must not become
+        // strings; only the type field may fall back to "".
+        val badKeyword = """{"type":"NAVER_MAP","label":"네이버 지도","keyword":456,"href":"https://example.com/x"}"""
+        val badLabel = """{"type":"NAVER_MAP","label":true,"keyword":"가상의 공원","href":"https://example.com/x"}"""
+        val badHref = """{"type":"NAVER_MAP","label":"네이버 지도","keyword":"가상의 공원","href":123}"""
+        val badTypeGoodRest = """{"type":123,"label":"네이버 지도","keyword":"가상의 공원","href":"https://example.com/x","appHref":42}"""
+        val json = ""","mapSearches":[$badKeyword,$badLabel,$badHref,$badTypeGoodRest]"""
+        val searches = itemWith(json).mapSearches
+        assertEquals(1, searches!!.size)
+        assertEquals("", searches[0].type)
+        assertNull(searches[0].appHref)
+    }
+
+    @Test
+    fun hrefMustBePlainHttps() {
+        val userinfo = entryJson(href = "https://user@example.com/x")
+        val javascript = entryJson(href = "javascript:alert(1)")
+        val intentHref = entryJson(href = "intent://x#Intent;scheme=https;end")
+        val json = ""","mapSearches":[$userinfo,$javascript,$intentHref]"""
+        val searches = itemWith(json).mapSearches
+        assertNotNull(searches)
+        assertTrue(searches!!.isEmpty())
+    }
+
+    @Test
     fun keywordLengthLimitIsSixtyAfterTrim() {
         val sixty = "가".repeat(60)
         val sixtyOne = "가".repeat(61)

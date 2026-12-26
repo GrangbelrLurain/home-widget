@@ -285,25 +285,25 @@ object MapLinks {
         }
         return when (uri.scheme?.lowercase()) {
             "https" -> !uri.host.isNullOrBlank() && uri.rawUserInfo == null
-            "nmap" -> t.substringAfter(':').isNotBlank()
+            // nmap must be an authority URI (nmap://search?...), never a
+            // bare "nmap:" opaque form or an empty "nmap://".
+            "nmap" -> t.startsWith("nmap://", ignoreCase = true) &&
+                !uri.authority.isNullOrBlank()
             else -> false
         }
     }
 
     /**
-     * Ordered open candidates for [entry]: appHref first, then href, each
-     * trimmed and kept only when its scheme is allowed at open time.
+     * Ordered open candidates for [entry], re-checked at open time:
+     * appHref first (https or nmap), then href (https only). The caller
+     * tries each with startActivity in order and moves to the next when
+     * starting fails, mirroring the existing map buttons.
      */
     fun mapSearchOpenTargets(entry: MapSearchEntry): List<String> =
-        listOfNotNull(entry.appHref?.trim(), entry.href.trim())
-            .filter { isAllowedMapSearchOpenUrl(it) }
-
-    /**
-     * First open target [canOpen] accepts, or null when no app can open
-     * any allowed target (the caller then shows its unavailable notice).
-     */
-    fun selectMapSearchUrl(entry: MapSearchEntry, canOpen: (String) -> Boolean): String? =
-        mapSearchOpenTargets(entry).firstOrNull { canOpen(it) }
+        listOfNotNull(
+            entry.appHref?.trim()?.takeIf { isAllowedMapSearchOpenUrl(it) },
+            entry.href.trim().takeIf { isHttpsMapSearchHref(it) },
+        )
 
     /** Button text: the label without a trailing " 지도" («네이버 지도» -> «네이버»). */
     fun mapSearchButtonLabel(label: String): String {
