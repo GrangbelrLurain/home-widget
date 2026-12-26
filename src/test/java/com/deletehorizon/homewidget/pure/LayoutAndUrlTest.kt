@@ -66,7 +66,6 @@ class LayoutAndUrlTest {
         marginDp: Int = 20,
         showDateWeather: Boolean = true,
         showSchedule: Boolean = true,
-        appRowVisible: Boolean = false,
         weatherDetailVisible: Boolean = heightDp >= 350.0,
     ) = LayoutModel.ScheduleSpaceInput(
         kind = LayoutModel.kindForSize(widthDp, heightDp),
@@ -79,7 +78,6 @@ class LayoutAndUrlTest {
         showDateWeather = showDateWeather,
         weatherRowVisible = showDateWeather && widthDp >= 200.0 && heightDp > 79.0,
         weatherDetailVisible = weatherDetailVisible,
-        appRowVisible = appRowVisible,
     )
 
     @Test
@@ -106,22 +104,22 @@ class LayoutAndUrlTest {
     }
 
     @Test
-    fun scheduleAvailableHeightChargesBottomAppRowOnSingleColumnOnly() {
-        val withoutRow = LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, 500.0))
-        val withRow = LayoutModel.scheduleAvailableHeightDp(
-            spaceInput(360.0, 500.0, appRowVisible = true),
-        )
+    fun scheduleAvailableHeightDoesNotChargeRightAppColumn() {
+        // The vertical app column stands beside the content, so the
+        // schedule keeps the full height the old bottom row used to take:
+        // 500 - (2*20 margin + 10 section + 44 date + 23 weather +
+        // 25 weather detail) = 358dp.
         assertEquals(
-            LayoutModel.APP_ROW_TOTAL_DP,
-            withoutRow - withRow,
+            358.0,
+            LayoutModel.scheduleAvailableHeightDp(spaceInput(360.0, 500.0)),
             0.001,
         )
-        // Unfolded: the row lives in the left column, schedule untouched.
-        val unfoldedWithout = LayoutModel.scheduleAvailableHeightDp(spaceInput(750.0, 700.0))
-        val unfoldedWith = LayoutModel.scheduleAvailableHeightDp(
-            spaceInput(750.0, 700.0, appRowVisible = true),
+        // Unfolded likewise: only margins and the section margin are charged.
+        assertEquals(
+            650.0,
+            LayoutModel.scheduleAvailableHeightDp(spaceInput(750.0, 700.0)),
+            0.001,
         )
-        assertEquals(unfoldedWithout, unfoldedWith, 0.001)
     }
 
     @Test
@@ -194,101 +192,63 @@ class LayoutAndUrlTest {
         widthDp: Double,
         heightDp: Double,
         enabled: Boolean = true,
-        selectedCount: Int = 6,
-        showSchedule: Boolean = true,
-        fontScale: Float = 1f,
-        textSize: TextSizeSetting = TextSizeSetting.NORMAL,
-    ) = LayoutModel.AppRowInput(
-        kind = LayoutModel.kindForSize(widthDp, heightDp),
+        marginDp: Int = 20,
+    ) = LayoutModel.AppColumnInput(
         widthDp = widthDp,
         heightDp = heightDp,
-        fontScale = fontScale,
-        textSize = textSize,
+        marginDp = marginDp,
         enabled = enabled,
-        showSchedule = showSchedule,
-        weatherRowVisible = heightDp > 79.0,
-        weatherDetailVisible = heightDp >= 350.0,
-        selectedCount = selectedCount,
     )
 
     @Test
-    fun appShortcutsPlanWidthToggleAndHeight() {
-        // Width gate (299 hides, 300 shows with cells >= 44dp) and the toggle.
+    fun appColumnPlanWidthToggleAndHeight() {
+        // Width gate (299 hides, 300 shows) and the toggle.
         assertEquals(
-            LayoutModel.AppRowPlan(false, 0),
-            LayoutModel.appShortcutsPlan(appInput(299.0, 840.0)),
-        )
-        assertEquals(
-            LayoutModel.AppRowPlan(false, 0),
-            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, enabled = false)),
-        )
-        // 300dp wide: row width 300-40=260dp fits 5 cells (>=44dp each), so
-        // at most 4 app icons plus the always-present all-apps cell.
-        assertEquals(
-            LayoutModel.AppRowPlan(true, 4),
-            LayoutModel.appShortcutsPlan(appInput(300.0, 840.0)),
-        )
-        // 360dp wide: 320dp row fits 7 cells, all six icons show.
-        assertEquals(
-            LayoutModel.AppRowPlan(true, 6),
-            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0)),
-        )
-        val at500 = LayoutModel.appShortcutsPlan(appInput(360.0, 500.0))
-        assertEquals(LayoutModel.AppRowPlan(true, 6), at500)
-        assertEquals(
-            LayoutModel.AppRowPlan(true, 6),
-            LayoutModel.appShortcutsPlan(appInput(360.0, 300.0)),
-        )
-        // Short heights: the row hides when fixed lines + row + 3 schedule
-        // rows do not fit (360x230 needs ~230.5dp; 360x260 fits).
-        assertEquals(
-            LayoutModel.AppRowPlan(false, 0),
-            LayoutModel.appShortcutsPlan(appInput(360.0, 230.0)),
+            LayoutModel.AppColumnPlan(false, 0),
+            LayoutModel.appColumnPlan(appInput(299.0, 840.0)),
         )
         assertEquals(
-            LayoutModel.AppRowPlan(false, 0),
-            LayoutModel.appShortcutsPlan(appInput(360.0, 200.0)),
+            LayoutModel.AppColumnPlan(false, 0),
+            LayoutModel.appColumnPlan(appInput(360.0, 840.0, enabled = false)),
         )
-        assertTrue(LayoutModel.appShortcutsPlan(appInput(360.0, 260.0)).visible)
-        // With the schedule off, only fixed lines + the row must fit.
+        // 360x840 (margin 20): inner 800dp fits 16 cells, i.e. 15 app cells
+        // plus the fixed all-apps cell.
         assertEquals(
-            LayoutModel.AppRowPlan(true, 6),
-            LayoutModel.appShortcutsPlan(appInput(360.0, 200.0, showSchedule = false)),
-        )
-        // Nothing selected: the all-apps cell alone shows.
-        assertEquals(
-            LayoutModel.AppRowPlan(true, 0),
-            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 0)),
-        )
-        // Fewer selected than the width allows.
-        assertEquals(
-            3,
-            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 3)).iconCount,
+            LayoutModel.AppColumnPlan(true, 15),
+            LayoutModel.appColumnPlan(appInput(360.0, 840.0)),
         )
         assertEquals(
-            0,
-            LayoutModel.appShortcutsPlan(appInput(360.0, 840.0, selectedCount = 0)).iconCount,
+            LayoutModel.AppColumnPlan(true, 15),
+            LayoutModel.appColumnPlan(appInput(300.0, 840.0)),
         )
-        // Unfolded widths are measured on the left column (44% of the inner
-        // width): 600dp fits 4 icons, 750dp fits all 6.
+        // 360x500 (margin 20): inner 460dp fits 9 cells -> 8 app cells.
         assertEquals(
-            LayoutModel.AppRowPlan(true, 4),
-            LayoutModel.appShortcutsPlan(appInput(600.0, 700.0)),
+            LayoutModel.AppColumnPlan(true, 8),
+            LayoutModel.appColumnPlan(appInput(360.0, 500.0)),
+        )
+        // Height gate: the column needs 2 app cells + the all-apps cell.
+        // At short heights the effective margin is capped at 8dp, so
+        // 360x160 has exactly 144dp inner height (visible) and 360x159
+        // falls short (hidden).
+        assertEquals(
+            LayoutModel.AppColumnPlan(true, 2),
+            LayoutModel.appColumnPlan(appInput(360.0, 160.0)),
         )
         assertEquals(
-            LayoutModel.AppRowPlan(true, 6),
-            LayoutModel.appShortcutsPlan(appInput(750.0, 700.0)),
+            LayoutModel.AppColumnPlan(false, 0),
+            LayoutModel.appColumnPlan(appInput(360.0, 159.0)),
         )
-        // Larger text no longer shrinks the icon count (that is width-driven
-        // now); it can only hide the row at short heights.
-        val largeText = LayoutModel.appShortcutsPlan(
-            appInput(360.0, 500.0, fontScale = 1.3f, textSize = TextSizeSetting.LARGE),
+        assertEquals(
+            LayoutModel.AppColumnPlan(false, 0),
+            LayoutModel.appColumnPlan(appInput(360.0, 120.0)),
         )
-        assertEquals(at500, largeText)
-        assertTrue(LayoutModel.appShortcutsPlan(appInput(360.0, 260.0)).visible)
-        assertFalse(
-            LayoutModel.appShortcutsPlan(appInput(360.0, 260.0, fontScale = 1.3f)).visible,
+        // Unfolded sizes use the same right-edge column: 750x700 inner
+        // 660dp fits 13 cells -> 12 app cells; 600 wide is still >= 300.
+        assertEquals(
+            LayoutModel.AppColumnPlan(true, 12),
+            LayoutModel.appColumnPlan(appInput(750.0, 700.0)),
         )
+        assertTrue(LayoutModel.appColumnPlan(appInput(600.0, 700.0)).visible)
     }
 
     @Test

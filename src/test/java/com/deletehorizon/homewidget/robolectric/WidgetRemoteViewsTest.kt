@@ -80,7 +80,12 @@ class WidgetRemoteViewsTest {
         try {
             val model = modelOverride ?: WidgetFixtures.model(placement = placement, textSize = textSize)
             val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
-            val view = rv.apply(context, FrameLayout(context))
+            // RemoteViews only applies collection adapters when the parent
+            // is an AppWidgetHostView (as in a real launcher), so inflate
+            // under one and attach, exactly like the launcher does.
+            val host = android.appwidget.AppWidgetHostView(context)
+            val view = rv.apply(context, host)
+            host.addView(view)
             val wPx = (wDp * dm.density).toInt()
             val hPx = (hDp * dm.density).toInt()
             view.measure(
@@ -171,6 +176,15 @@ class WidgetRemoteViewsTest {
         }
     }
 
+    private fun isInAppList(v: View): Boolean {
+        var cur: View? = v
+        while (cur != null) {
+            if (cur.id == R.id.app_shortcut_list) return true
+            cur = cur.parent as? View
+        }
+        return false
+    }
+
     private fun assertNothingClippedOrOverlapping(view: View, label: String) {
         val leaves = allViews(view).filter { v ->
             v.visibility == View.VISIBLE && !isShadowDuplicate(v) && (v is TextView || v.javaClass.simpleName.contains("Image"))
@@ -188,6 +202,9 @@ class WidgetRemoteViewsTest {
             for (j in i + 1 until rects.size) {
                 val (a, ra) = rects[i]
                 val (b, rb) = rects[j]
+                // A partially visible list cell is clipped to the list
+                // bounds, so it cannot visually overlap views outside it.
+                if (isInAppList(a) != isInAppList(b)) continue
                 val overlapX = minOf(ra.right, rb.right) - maxOf(ra.left, rb.left)
                 val overlapY = minOf(ra.bottom, rb.bottom) - maxOf(ra.top, rb.top)
                 assertTrue("$label overlapping ids=${a.id},${b.id} rects=$ra,$rb", overlapX <= 0 || overlapY <= 0)
@@ -216,6 +233,7 @@ class WidgetRemoteViewsTest {
                 for (j in i + 1 until rects.size) {
                     val (a, ra) = rects[i]
                     val (b, rb) = rects[j]
+                    if (isInAppList(a) != isInAppList(b)) continue
                     val overlapX = minOf(ra.right, rb.right) - maxOf(ra.left, rb.left)
                     val overlapY = minOf(ra.bottom, rb.bottom) - maxOf(ra.top, rb.top)
                     assertTrue(
@@ -317,7 +335,7 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun scheduleFillRespectsAppRowToggleAndLargeText() {
+    fun scheduleFillRespectsAppColumnToggleAndLargeText() {
         seedFakeAppIcons()
         val base = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
         val withColumn = applySpec(
@@ -339,14 +357,14 @@ class WidgetRemoteViewsTest {
             View.GONE,
             withoutColumn.findViewById<View>(R.id.section_app_shortcuts).visibility,
         )
-        // The bottom row shares the single column with the schedule: when it
-        // shows, its 56dp is charged against the schedule height, so no more
-        // schedule rows fit than without it (and at this height, fewer items
-        // fit above the row instead of behind/under it).
-        assertTrue(
-            "withRow=${visibleScheduleTitles(withColumn).size} " +
-                "withoutRow=${visibleScheduleTitles(withoutColumn).size}",
-            visibleScheduleTitles(withColumn).size <= visibleScheduleTitles(withoutColumn).size,
+        // The app column stands beside the schedule, so it charges no
+        // height: exactly the same schedule items fit with and without it
+        // (the old bottom row used to displace items at this height).
+        assertEquals(
+            "withColumn=${visibleScheduleTitles(withColumn).size} " +
+                "withoutColumn=${visibleScheduleTitles(withoutColumn).size}",
+            visibleScheduleTitles(withoutColumn).size,
+            visibleScheduleTitles(withColumn).size,
         )
         // Large widget text setting + system font scale 1.3 must still fit.
         val large = base.copy(prefs = base.prefs.copy(textSize = TextSizeSetting.LARGE))
@@ -363,51 +381,85 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun appRowIconCountsAndAllAppsSurvival() {
+    fun appColumnShowsAppsInOrderAndAllAppsPinnedAtBottom() {
         seedFakeAppIcons()
         val model = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
-        fun iconVis(view: View, i: Int): Int =
-            view.findViewById<View>(idByName("app_shortcut_$i")).visibility
-        // 840dp: all six icons plus the all-apps icon, in one bottom row with
-        // equally shared cell widths.
+        val density = context.resources.displayMetrics.density
+        fun listView(view: View): android.widget.ListView =
+            view.findViewById(R.id.app_shortcut_list)
+        fun firstIconDesc(view: View): CharSequence? =
+            listView(view).getChildAt(0)
+                ?.findViewById<View>(R.id.app_shortcut_item_icon)?.contentDescription
+
+        // 840dp tall: all six apps fit one screen (15 visible cells), so the
+        // collection holds exactly one lap in saved order; the column sits
+        // at the right edge and "전체 앱" is pinned below the list.
         val tall = applySpec(
             LayoutModel.specForSize(360.0, 840.0), 360, 840, modelOverride = model,
         )
-        for (i in 1..6) assertEquals("840 slot$i", View.VISIBLE, iconVis(tall, i))
-        assertEquals(View.VISIBLE, tall.findViewById<View>(R.id.button_all_apps).visibility)
-        assertEquals(
-            "가짜 지도",
-            tall.findViewById<android.widget.ImageView>(R.id.app_shortcut_1).contentDescription,
+        val sectionRect = absRect(tall, tall.findViewById<View>(R.id.section_app_shortcuts))
+        assertEquals(View.VISIBLE, tall.findViewById<View>(R.id.section_app_shortcuts).visibility)
+        assertTrue(
+            "section=$sectionRect width=${tall.width}",
+            sectionRect.right > tall.width - 25 * density &&
+                sectionRect.left > tall.width - (56f + 8f + 25f) * density &&
+                sectionRect.top <= 25 * density &&
+                sectionRect.bottom >= tall.height - 25 * density,
         )
+        assertEquals(6, listView(tall).adapter.count)
+        assertEquals("가짜 지도", firstIconDesc(tall))
+        val listRect = absRect(tall, listView(tall))
+        val allAppsRect = absRect(tall, tall.findViewById<View>(R.id.button_all_apps))
         assertEquals(
             "전체 앱",
-            tall.findViewById<android.widget.ImageView>(R.id.button_all_apps).contentDescription,
+            tall.findViewById<View>(R.id.button_all_apps).contentDescription,
         )
-        val cellWidths = (1..6).map { absRect(tall, tall.findViewById<View>(idByName("app_shortcut_$it"))).width() } +
-            absRect(tall, tall.findViewById<View>(R.id.button_all_apps)).width()
-        assertTrue("cell widths=$cellWidths", cellWidths.max() - cellWidths.min() <= 3)
-        val sectionRect = absRect(tall, tall.findViewById<View>(R.id.section_app_shortcuts))
-        assertTrue("section=$sectionRect h=${tall.height}", sectionRect.bottom <= tall.height)
-        assertEquals(48 * context.resources.displayMetrics.density, sectionRect.height().toFloat(), 2f)
-        // 300dp high: the pure plan still fits the row (fixed + row + 3 rows),
-        // all six icons plus all-apps fit the 360dp width.
+        assertTrue(
+            "list=$listRect allApps=$allAppsRect section=$sectionRect",
+            allAppsRect.bottom <= sectionRect.bottom + 1 &&
+                allAppsRect.bottom > sectionRect.bottom - 50 * density &&
+                listRect.bottom <= allAppsRect.top + 1 &&
+                kotlin.math.abs(allAppsRect.height() - 48 * density) <= 2f,
+        )
+        assertNothingClippedOrOverlapping(tall, "column-840 360x840")
+
+        // 300dp tall: only 4 app cells fit (inner 276dp), so six apps roll:
+        // 50 whole laps = 300 cells, starting at the middle lap whose first
+        // cell is again the first app (150 % 6 == 0).
         val short = applySpec(
             LayoutModel.specForSize(360.0, 300.0), 360, 300, modelOverride = model,
         )
-        assertEquals(View.VISIBLE, iconVis(short, 6))
+        assertEquals(300, listView(short).adapter.count)
+        assertEquals("가짜 지도", firstIconDesc(short))
         assertEquals(View.VISIBLE, short.findViewById<View>(R.id.button_all_apps).visibility)
-        assertNothingClippedOrOverlapping(short, "apps-short 360x300")
-        // Nothing selected: the all-apps cell alone, spanning the row width.
+        assertNothingClippedOrOverlapping(short, "column-short 360x300")
+
+        // Nothing selected: empty list, "전체 앱" alone.
         val none = applySpec(
             LayoutModel.specForSize(360.0, 840.0), 360, 840,
             modelOverride = model.copy(prefs = model.prefs.copy(appShortcutComponents = emptyList())),
         )
-        assertEquals(View.GONE, iconVis(none, 1))
+        assertEquals(0, listView(none).adapter.count)
         assertEquals(View.VISIBLE, none.findViewById<View>(R.id.button_all_apps).visibility)
-        val noneRect = absRect(none, none.findViewById<View>(R.id.button_all_apps))
-        val noneSection = absRect(none, none.findViewById<View>(R.id.section_app_shortcuts))
-        assertEquals(noneSection.width(), noneRect.width())
-        // Unfolded: the row is at the bottom of the LEFT column.
+
+        // Too narrow (299dp) or too short (159dp: under 2 app cells + 전체 앱): hidden.
+        val narrow = applySpec(
+            LayoutModel.specForSize(299.0, 840.0), 299, 840, modelOverride = model,
+        )
+        assertEquals(
+            View.GONE,
+            narrow.findViewById<View>(R.id.section_app_shortcuts).visibility,
+        )
+        val low = applySpec(
+            LayoutModel.specForSize(360.0, 159.0), 360, 159, modelOverride = model,
+        )
+        assertEquals(
+            View.GONE,
+            low.findViewById<View>(R.id.section_app_shortcuts).visibility,
+        )
+
+        // Unfolded: the column is the rightmost strip; the schedule column
+        // ends before it starts (no overlap with schedule text).
         val unfolded = applySpec(
             LayoutModel.specForSize(750.0, 700.0), 750, 700,
             modelOverride = WidgetFixtures.withFakeShortcuts(
@@ -419,11 +471,10 @@ class WidgetRemoteViewsTest {
         )
         assertTrue(
             "unfolded section=$unfoldedSection width=${unfolded.width}",
-            unfoldedSection.right <= unfolded.width * 0.48 &&
-                unfoldedSection.bottom <= unfolded.height &&
-                unfoldedSection.bottom > unfolded.height * 0.9,
+            unfoldedSection.right > unfolded.width * 0.9 &&
+                unfoldedSection.bottom <= unfolded.height,
         )
-        assertNothingClippedOrOverlapping(unfolded, "apps-unfolded 750x700")
+        assertNothingClippedOrOverlapping(unfolded, "column-unfolded 750x700")
     }
 
 
@@ -610,31 +661,31 @@ class WidgetRemoteViewsTest {
         if (freshBanner.visibility == View.VISIBLE) {
             assertEquals("$label banner text", freshBanner.text.toString(), reaBanner.text.toString())
         }
-        // App shortcut column: section, every icon slot and the all-apps button.
+        // App column: section, collection count and first visible icon
+        // must match (the list's scroll position itself is the launcher's).
         assertEquals(
             "$label app section visibility",
             fresh.findViewById<View>(R.id.section_app_shortcuts).visibility,
             reapplied.findViewById<View>(R.id.section_app_shortcuts).visibility,
         )
-        for (i in 1..6) {
-            val freshIcon = fresh.findViewById<android.widget.ImageView>(idByName("app_shortcut_$i"))
-                ?: continue
-            val reaIcon = reapplied.findViewById<android.widget.ImageView>(idByName("app_shortcut_$i"))
-                ?: continue
-            assertEquals("$label app$i visibility", freshIcon.visibility, reaIcon.visibility)
+        fun listAdapterCount(root: View): Int =
+            (root.findViewById<View>(R.id.app_shortcut_list) as? android.widget.ListView)
+                ?.adapter?.count ?: -1
+        assertEquals(
+            "$label app list count", listAdapterCount(fresh), listAdapterCount(reapplied),
+        )
+        fun firstVisibleIconDesc(root: View): CharSequence? {
+            val list = root.findViewById<View>(R.id.app_shortcut_list)
+                as? android.widget.ListView ?: return null
+            val first = list.getChildAt(0) ?: return null
+            return first.findViewById<View>(R.id.app_shortcut_item_icon)
+                ?.contentDescription
+        }
+        if (fresh.findViewById<View>(R.id.section_app_shortcuts).visibility == View.VISIBLE) {
             assertEquals(
-                "$label app$i click",
-                freshIcon.hasOnClickListeners(), reaIcon.hasOnClickListeners(),
+                "$label app first icon description",
+                firstVisibleIconDesc(fresh), firstVisibleIconDesc(reapplied),
             )
-            if (freshIcon.visibility == View.VISIBLE) {
-                assertEquals(
-                    "$label app$i description",
-                    freshIcon.contentDescription, reaIcon.contentDescription,
-                )
-                val freshBitmap = (freshIcon.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                val reaBitmap = (reaIcon.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                assertEquals("$label app$i bitmap", freshBitmap, reaBitmap)
-            }
         }
         val freshAll = fresh.findViewById<View>(R.id.button_all_apps)
         val reaAll = reapplied.findViewById<View>(R.id.button_all_apps)
@@ -735,11 +786,11 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun appRowVisibleWhenScheduleOffAndPinnedBottomInEveryPlacement() {
+    fun appColumnVisibleWhenScheduleOffAndAtRightEdgeInEveryPlacement() {
         seedFakeAppIcons()
         val base = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
         val density = context.resources.displayMetrics.density
-        // Schedule display off: the row still shows, unclipped.
+        // Schedule display off: the column still shows, unclipped.
         val noSchedule = base.copy(prefs = base.prefs.copy(showSchedule = false))
         val offView = applySpec(
             LayoutModel.specForSize(360.0, 840.0), 360, 840, modelOverride = noSchedule,
@@ -750,25 +801,28 @@ class WidgetRemoteViewsTest {
             offView.findViewById<View>(R.id.section_app_shortcuts).visibility,
         )
         assertEquals(View.VISIBLE, offView.findViewById<View>(R.id.button_all_apps).visibility)
-        assertNothingClippedOrOverlapping(offView, "apps-schedule-off 360x840")
-        // Every placement (single column and unfolded): the row stays pinned
-        // to the bottom edge, inside the root and clear of the schedule.
+        assertNothingClippedOrOverlapping(offView, "column-schedule-off 360x840")
+        // Every placement: the column stays at the right edge, full height
+        // inside the margins (placement moves content, not the column).
         for (placement in Placement.values()) {
             val placed = base.copy(prefs = base.prefs.copy(placement = placement))
             val view = applySpec(
                 LayoutModel.specForSize(360.0, 500.0), 360, 500, modelOverride = placed,
             )
             assertEquals(
-                "$placement row visible",
+                "$placement column visible",
                 View.VISIBLE,
                 view.findViewById<View>(R.id.section_app_shortcuts).visibility,
             )
             val rect = absRect(view, view.findViewById<View>(R.id.section_app_shortcuts))
             assertTrue(
-                "$placement row rect=$rect h=${view.height}",
-                rect.bottom <= view.height && rect.bottom >= view.height - 21 * density,
+                "$placement column rect=$rect w=${view.width} h=${view.height}",
+                rect.right > view.width - 25 * density &&
+                    rect.bottom <= view.height &&
+                    rect.bottom >= view.height - 25 * density &&
+                    rect.top <= 25 * density,
             )
-            assertNothingClippedOrOverlapping(view, "apps-$placement 360x500")
+            assertNothingClippedOrOverlapping(view, "column-$placement 360x500")
         }
         val unfoldedBottom = applySpec(
             LayoutModel.specForSize(750.0, 700.0), 750, 700,
@@ -778,11 +832,11 @@ class WidgetRemoteViewsTest {
             View.VISIBLE,
             unfoldedBottom.findViewById<View>(R.id.section_app_shortcuts).visibility,
         )
-        assertNothingClippedOrOverlapping(unfoldedBottom, "apps-bottom-unfolded 750x700")
+        assertNothingClippedOrOverlapping(unfoldedBottom, "column-bottom-unfolded 750x700")
     }
 
     @Test
-    fun reapplyTransitionsForPaddingSizesSpansAndAppRow() {
+    fun reapplyTransitionsForPaddingSizesSpansAndAppColumn() {
         seedFakeAppIcons()
         val spec = LayoutModel.specForSize(360.0, 500.0)
         val base = WidgetFixtures.filledModel(marginDp = 20)
@@ -837,15 +891,10 @@ class WidgetRemoteViewsTest {
             val fresh = applySpec(spec, 360, 500, modelOverride = model)
             assertSameStateAfterReapply(label, fresh, view)
         }
-        // Explicit spot-checks on the final state (6 apps again).
-        assertEquals(
-            View.VISIBLE,
-            view.findViewById<View>(R.id.app_shortcut_3).visibility,
-        )
-        assertEquals(
-            View.VISIBLE,
-            view.findViewById<View>(R.id.app_shortcut_6).visibility,
-        )
+        // Explicit spot-check on the final state (6 apps again): one lap.
+        val finalList = view.findViewById<View>(R.id.app_shortcut_list)
+            as android.widget.ListView
+        assertEquals(6, finalList.adapter.count)
     }
 
     @Test
@@ -912,7 +961,7 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun appRowBottomInsideRootAndClearOfScheduleAtOwnerSizes() {
+    fun appColumnInsideRootAndClearOfScheduleAtOwnerSizes() {
         seedFakeAppIcons()
         val model = WidgetFixtures.withFakeShortcuts(WidgetFixtures.filledModel(marginDp = 20))
         for ((w, h) in listOf(360 to 500, 360 to 840, 750 to 700)) {
@@ -934,19 +983,11 @@ class WidgetRemoteViewsTest {
                 .lastOrNull { it.visibility == View.VISIBLE }
             assertNotNull("${w}x${h} last schedule slot", lastSlot)
             val slotRect = absRect(view, lastSlot!!)
-            val overlapX = minOf(slotRect.right, sectionRect.right) - maxOf(slotRect.left, sectionRect.left)
-            val overlapY = minOf(slotRect.bottom, sectionRect.bottom) - maxOf(slotRect.top, sectionRect.top)
+            // The column is beside the content: schedule text never reaches it.
             assertTrue(
-                "${w}x${h} schedule overlaps app row: slot=$slotRect section=$sectionRect",
-                overlapX <= 0 || overlapY <= 0,
+                "${w}x${h} schedule reaches app column: slot=$slotRect section=$sectionRect",
+                slotRect.right <= sectionRect.left + 1,
             )
-            if (w < 600) {
-                // Single column: the row is below every schedule row.
-                assertTrue(
-                    "${w}x${h} slot bottom=${slotRect.bottom} section top=${sectionRect.top}",
-                    slotRect.bottom <= sectionRect.top,
-                )
-            }
         }
     }
 
@@ -964,7 +1005,7 @@ class WidgetRemoteViewsTest {
         )
         // The widget icon cache is bounded.
         val bitmap = android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888)
-        for (i in 0..29) {
+        for (i in 0..199) {
             com.deletehorizon.homewidget.data.AppIcons.seed(
                 "com.example.extra$i/com.example.extra$i.Activity",
                 40,
@@ -1041,25 +1082,40 @@ class WidgetRemoteViewsTest {
         val rv = WidgetRenderer.buildRemoteViews(context, LayoutKind.COVER, model, widgetId = 7)
         val pendings = extractPendingIntents(rv)
         assertTrue("expected click pending intents, found ${pendings.size}", pendings.size >= 4)
-        for (p in pendings) {
-            val flags = readPendingFlags(p)
-            assertTrue("PendingIntent must be immutable, flags=$flags", flags and PendingIntent.FLAG_IMMUTABLE != 0)
+        fun savedIntent(p: PendingIntent): Intent? = runCatching {
+            val shadow = shadowOf(p)
+            val method = shadow.javaClass.methods.firstOrNull { m ->
+                m.name == "getSavedIntent" && m.parameterCount == 0
+            } ?: shadow.javaClass.methods.firstOrNull { m ->
+                m.name == "getSavedIntent"
+            }
+            when {
+                method == null -> null
+                method.parameterCount == 0 -> method.invoke(shadow) as? Intent
+                else -> method.invoke(null, p) as? Intent
+            }
+        }.getOrNull()
+        val paired = pendings.map { it to savedIntent(it) }
+        for ((pending, intent) in paired) {
+            val flags = readPendingFlags(pending)
+            val isColumnTemplate =
+                intent?.component?.className?.endsWith("AppShortcutLauncherActivity") == true
+            if (isColumnTemplate) {
+                // The collection template must be mutable so the host can
+                // merge each item's fill-in intent into it.
+                assertTrue(
+                    "column template must be mutable, flags=$flags",
+                    flags and PendingIntent.FLAG_MUTABLE != 0 &&
+                        flags and PendingIntent.FLAG_IMMUTABLE == 0,
+                )
+            } else {
+                assertTrue(
+                    "PendingIntent must be immutable, flags=$flags intent=$intent",
+                    flags and PendingIntent.FLAG_IMMUTABLE != 0,
+                )
+            }
         }
-        val intents = pendings.mapNotNull { p ->
-            runCatching {
-                val shadow = shadowOf(p)
-                val method = shadow.javaClass.methods.firstOrNull { m ->
-                    m.name == "getSavedIntent" && m.parameterCount == 0
-                } ?: shadow.javaClass.methods.firstOrNull { m ->
-                    m.name == "getSavedIntent"
-                }
-                when {
-                    method == null -> null
-                    method.parameterCount == 0 -> method.invoke(shadow) as? android.content.Intent
-                    else -> method.invoke(null, p) as? android.content.Intent
-                }
-            }.getOrNull()
-        }
+        val intents = paired.mapNotNull { it.second }
         val datas = intents.mapNotNull { it.data?.toString() }
         // Main date line opens the calendar at today (1.5.0 behaviour);
         // schedule rows open the detail sheet by stable key (no direct
@@ -1075,41 +1131,134 @@ class WidgetRemoteViewsTest {
     }
 
     @Test
-    fun appShortcutPendingIntentsAreDistinctExplicitAndImmutable() {
+    fun appColumnTemplateIsMutableExplicitTrampolineAndFillInsNameTheirApps() {
         seedFakeAppIcons()
         val model = WidgetFixtures.withFakeShortcuts(WidgetFixtures.model())
-        // TALL (820dp) so all six icon slots are filled.
+        // TALL (820dp) so all six apps fit a single lap on screen.
         val rv = WidgetRenderer.buildRemoteViews(context, LayoutKind.TALL, model, widgetId = 7)
-        val intents = extractPendingIntents(rv).mapNotNull { p ->
-            runCatching {
-                val shadow = shadowOf(p)
-                val method = shadow.javaClass.methods.firstOrNull { m ->
-                    m.name == "getSavedIntent" && m.parameterCount == 0
-                } ?: shadow.javaClass.methods.firstOrNull { m ->
-                    m.name == "getSavedIntent"
-                }
-                when {
-                    method == null -> null
-                    method.parameterCount == 0 -> method.invoke(shadow) as? Intent
-                    else -> method.invoke(null, p) as? Intent
-                }
-            }.getOrNull()
+        fun savedIntent(p: PendingIntent): Intent? = runCatching {
+            val shadow = shadowOf(p)
+            val method = shadow.javaClass.methods.firstOrNull { m ->
+                m.name == "getSavedIntent" && m.parameterCount == 0
+            } ?: shadow.javaClass.methods.firstOrNull { m ->
+                m.name == "getSavedIntent"
+            }
+            when {
+                method == null -> null
+                method.parameterCount == 0 -> method.invoke(shadow) as? Intent
+                else -> method.invoke(null, p) as? Intent
+            }
+        }.getOrNull()
+        val pendings = extractPendingIntents(rv)
+        val paired = pendings.map { it to savedIntent(it) }
+        // Exactly one app-column template: mutable, explicit to our own
+        // trampoline activity, and no shortcut app is targeted directly.
+        val templates = paired.filter {
+            it.second?.component?.className?.endsWith("AppShortcutLauncherActivity") == true
         }
-        val appIntents = intents.filter {
-            it.component?.packageName?.startsWith("com.example.fakeapp") == true
-        }
-        // Six shortcuts, each with its own explicit component intent: they must
-        // not overwrite each other (distinct PendingIntents per app).
-        assertEquals(6, appIntents.size)
-        assertEquals(
-            WidgetFixtures.FAKE_SHORTCUTS.toSet(),
-            appIntents.map { it.component?.flattenToString() }.toSet(),
+        assertEquals(1, templates.size)
+        val templateFlags = readPendingFlags(templates[0].first)
+        assertTrue(
+            "template must be mutable, flags=$templateFlags",
+            templateFlags and PendingIntent.FLAG_MUTABLE != 0 &&
+                templateFlags and PendingIntent.FLAG_IMMUTABLE == 0 &&
+                templateFlags and PendingIntent.FLAG_UPDATE_CURRENT != 0,
         )
-        assertEquals(6, appIntents.map { it.component }.distinct().size)
-        assertTrue(appIntents.all {
-            it.action == Intent.ACTION_MAIN &&
-                it.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0
-        })
+        assertEquals(context.packageName, templates[0].second?.component?.packageName)
+        assertTrue(
+            paired.none {
+                it.second?.component?.packageName?.startsWith("com.example.fakeapp") == true
+            },
+        )
+        // Every collection item carries a fill-in intent naming its app,
+        // in saved order, with lap-qualified stable ids. Extracted from
+        // the built collection items themselves; the host's click
+        // dispatch (template + fill-in merge) is launcher behaviour that
+        // Robolectric's bare host does not perform.
+        val clickRv = WidgetRenderer.buildRemoteViews(
+            context, LayoutModel.specForSize(400.0, 820.0), model, widgetId = 7,
+        )
+        fun actionList(rv: RemoteViews): List<Any?> {
+            var cls: Class<*>? = rv.javaClass
+            var actionsField: java.lang.reflect.Field? = null
+            while (cls != null && actionsField == null) {
+                actionsField = cls.declaredFields.firstOrNull { it.name == "mActions" }
+                cls = cls.superclass
+            }
+            actionsField!!.isAccessible = true
+            @Suppress("UNCHECKED_CAST")
+            return actionsField.get(rv) as List<Any?>
+        }
+        val adapterAction = actionList(clickRv).first {
+            it?.javaClass?.simpleName == "SetRemoteCollectionItemListAdapterAction"
+        }!!
+        var itemsField: java.lang.reflect.Field? = null
+        var ac: Class<*>? = adapterAction.javaClass
+        while (ac != null && itemsField == null) {
+            itemsField = ac.declaredFields.firstOrNull { it.name == "mItems" }
+            ac = ac.superclass
+        }
+        itemsField!!.isAccessible = true
+        val items = itemsField.get(adapterAction) as RemoteViews.RemoteCollectionItems
+        assertEquals(6, items.itemCount)
+        assertTrue(items.hasStableIds())
+        assertEquals(1, items.viewTypeCount)
+        for (pos in 0 until items.itemCount) {
+            assertEquals(
+                "item $pos stable id includes lap",
+                (1L shl 32) or pos.toLong(),
+                items.getItemId(pos),
+            )
+            val itemRv = items.getItemView(pos)
+            val fillInComponents = mutableListOf<String>()
+            fun collectFromIntentHolder(holder: Any?) {
+                if (holder is Intent) {
+                    holder.getStringExtra(
+                        com.deletehorizon.homewidget.ui.AppShortcutLauncherActivity.EXTRA_COMPONENT,
+                    )?.let { fillInComponents += it }
+                    return
+                }
+                if (holder == null) return
+                var c: Class<*>? = holder.javaClass
+                while (c != null && c != Any::class.java) {
+                    for (field in c.declaredFields) {
+                        runCatching {
+                            field.isAccessible = true
+                            val value = field.get(holder)
+                            if (value is Intent) collectFromIntentHolder(value)
+                            else if (value != null && value.javaClass.simpleName == "RemoteResponse") {
+                                collectFromIntentHolder(value)
+                            }
+                        }
+                    }
+                    c = c.superclass
+                }
+            }
+            for (action in actionList(itemRv)) {
+                collectFromIntentHolder(action)
+            }
+            assertEquals(
+                "item $pos fill-in names its app",
+                listOf(WidgetFixtures.FAKE_SHORTCUTS[pos]),
+                fillInComponents,
+            )
+        }
+        // The applied list shows the same single lap.
+        val host = android.appwidget.AppWidgetHostView(context)
+        val clickView = clickRv.apply(context, host)
+        host.addView(clickView)
+        val clickDensity = context.resources.displayMetrics.density
+        clickView.measure(
+            View.MeasureSpec.makeMeasureSpec((400 * clickDensity).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((820 * clickDensity).toInt(), View.MeasureSpec.EXACTLY),
+        )
+        clickView.layout(
+            0, 0,
+            (400 * clickDensity).toInt(),
+            (820 * clickDensity).toInt(),
+        )
+        val list = clickView.findViewById<View>(R.id.app_shortcut_list) as android.widget.ListView
+        assertEquals(6, list.adapter.count)
         // The icon cache shares one Bitmap instance per app.
         val iconPx = (40 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
         val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[0])
@@ -1120,6 +1269,167 @@ class WidgetRemoteViewsTest {
         val oneIconBytes = com.deletehorizon.homewidget.data.AppIcons
             .bitmap(context, component, iconPx)!!.byteCount
         println("fake icon bitmap bytes each=$oneIconBytes x6=${oneIconBytes * 6} at ${iconPx}px")
+    }
+
+    @Test
+    fun appColumnScrollPositionResetsOnlyWhenColumnChanges() {
+        // 30 fake apps at 360x840: 15 cells visible, 10 laps, middle lap at 150.
+        val iconPx = (40 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        WidgetFixtures.seedFakeIcons(30, iconPx)
+        val model = WidgetFixtures.withFakeShortcuts(
+            WidgetFixtures.filledModel(marginDp = 20), 30,
+        )
+        val spec = LayoutModel.specForSize(360.0, 840.0)
+        // setScrollPosition is a reflection action calling
+        // smoothScrollToPosition on the list; Robolectric does not run the
+        // smooth-scroll animation to completion, so the reset is asserted
+        // at the action level (exact target position), while position
+        // retention across reapply is asserted on the laid-out list.
+        fun scrollTargets(rv: RemoteViews): List<Int> {
+            var cls: Class<*>? = rv.javaClass
+            var actionsField: java.lang.reflect.Field? = null
+            while (cls != null && actionsField == null) {
+                actionsField = cls.declaredFields.firstOrNull { it.name == "mActions" }
+                cls = cls.superclass
+            }
+            actionsField!!.isAccessible = true
+            val actions = actionsField.get(rv) as List<*>
+            val targets = mutableListOf<Int>()
+            for (action in actions) {
+                if (action == null) continue
+                var c: Class<*>? = action.javaClass
+                var methodName: String? = null
+                var value: Any? = null
+                while (c != null && c != Any::class.java) {
+                    c.declaredFields.firstOrNull { it.name == "mMethodName" }?.let {
+                        it.isAccessible = true
+                        methodName = it.get(action) as? String
+                    }
+                    c.declaredFields.firstOrNull { it.name == "mValue" }?.let {
+                        it.isAccessible = true
+                        value = it.get(action)
+                    }
+                    c = c.superclass
+                }
+                if (methodName == "smoothScrollToPosition") {
+                    (value as? Int)?.let { targets += it }
+                }
+            }
+            return targets
+        }
+        val startRv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
+        // First draw for this column: reset to the middle lap (cell 150).
+        assertEquals(listOf(150), scrollTargets(startRv))
+        val view = applySpec(spec, 360, 840, modelOverride = model)
+        val list = view.findViewById<View>(R.id.app_shortcut_list) as android.widget.ListView
+        assertEquals(300, list.adapter.count)
+        // User scrolls a little; an ordinary re-render (same column) sends
+        // no scroll action, and the laid-out position survives reapply.
+        list.setSelection(157)
+        measureAt(view, 360, 840)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(157, list.firstVisiblePosition)
+        val sameRv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
+        assertEquals(emptyList<Int>(), scrollTargets(sameRv))
+        sameRv.reapply(context, view)
+        measureAt(view, 360, 840)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "unchanged column keeps scroll",
+            157, list.firstVisiblePosition,
+        )
+        // Changing the order is a changed column: reset to the middle lap
+        // is sent again on the next draw.
+        val reversed = model.copy(
+            prefs = model.prefs.copy(
+                appShortcutComponents = model.prefs.appShortcutComponents.reversed(),
+            ),
+        )
+        val changedRv = WidgetRenderer.buildRemoteViews(context, spec, reversed, widgetId = 7)
+        assertEquals(listOf(150), scrollTargets(changedRv))
+        changedRv.reapply(context, view)
+        measureAt(view, 360, 840)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        // Back to the original order: signature changes again, reset sent.
+        val backRv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 7)
+        assertEquals(listOf(150), scrollTargets(backRv))
+    }
+
+    @Test
+    fun responsiveParcelAndMemoryStayBoundedAt30And100Apps() {
+        val density = context.resources.displayMetrics.density
+        for (count in listOf(30, 100)) {
+            // Seed every budget icon size; whichever step the defence ladder
+            // accepts is then served from the seeded cache / loader.
+            for (budget in com.deletehorizon.homewidget.pure.AppColumnRolling.BUDGET_STEPS) {
+                val px = (budget.iconSizeDp * density).toInt().coerceAtLeast(1)
+                WidgetFixtures.seedFakeIcons(count, px)
+            }
+            val model = WidgetFixtures.withFakeShortcuts(
+                WidgetFixtures.filledModel(marginDp = 20), count,
+            )
+            val rv = WidgetRenderer.responsiveRemoteViews(context, model, widgetId = 11)
+            val size = parcelSize(rv)
+            val estimate = runCatching {
+                RemoteViews::class.java.getMethod("estimateMemoryUsage").invoke(rv) as Int
+            }.getOrDefault(-1)
+            // The outer responsive RemoteViews estimates 0; sum the sized
+            // entries' own estimates for a meaningful memory figure.
+            val sizedEstimate = runCatching {
+                var cls: Class<*>? = rv.javaClass
+                var field: java.lang.reflect.Field? = null
+                while (cls != null && field == null) {
+                    field = cls.declaredFields.firstOrNull { it.name == "mSizedRemoteViews" }
+                    cls = cls.superclass
+                }
+                field!!.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                val sized = field.get(rv) as List<RemoteViews>
+                val method = RemoteViews::class.java.getMethod("estimateMemoryUsage")
+                sized.sumOf { method.invoke(it) as Int }
+            }.getOrDefault(-1)
+            println(
+                "responsive apps=$count parcelBytes=$size " +
+                    "estimateMemoryUsage=$estimate sizedEstimateSum=$sizedEstimate " +
+                    "budget=${com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES}",
+            )
+            assertTrue(
+                "apps=$count parcel=$size estimate=$estimate sized=$sizedEstimate",
+                size in 1..com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES,
+            )
+            // With a launcher-reported single size (the common on-device
+            // path) the ladder keeps the collection: parcel stays within
+            // budget without dropping to the empty baseline.
+            val manager = android.appwidget.AppWidgetManager.getInstance(context)
+            shadowOf(manager).bindAppWidgetId(
+                12,
+                android.content.ComponentName(
+                    context.packageName,
+                    com.deletehorizon.homewidget.widget.HomeWidgetProvider::class.java.name,
+                ),
+            )
+            val options = android.os.Bundle().apply {
+                putParcelableArrayList(
+                    android.appwidget.AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                    arrayListOf(android.util.SizeF(360f, 840f)),
+                )
+            }
+            manager.updateAppWidgetOptions(12, options)
+            val singleSizeRv = WidgetRenderer.responsiveRemoteViews(context, model, widgetId = 12)
+            val singleSizeBytes = parcelSize(singleSizeRv)
+            val singleSizedEstimate = runCatching {
+                RemoteViews::class.java.getMethod("estimateMemoryUsage")
+                    .invoke(singleSizeRv) as Int
+            }.getOrDefault(-1)
+            println(
+                "SINGLE_SIZE apps=$count parcelBytes=$singleSizeBytes " +
+                    "sizedEstimateSum=$singleSizedEstimate",
+            )
+            assertTrue(
+                "apps=$count single-size parcel=$singleSizeBytes",
+                singleSizeBytes in 100_000..com.deletehorizon.homewidget.pure.AppColumnRolling.MAX_RESPONSIVE_PARCEL_BYTES,
+            )
+        }
     }
 
     @Test
@@ -1215,16 +1525,24 @@ class WidgetRemoteViewsTest {
             clock.textSize >= 20f * density,
         )
         assertTrue(clock.textSize > scheduleTitle.textSize)
-        // The bottom app row (all-apps cell only when nothing is selected)
-        // sits at the bottom of the LEFT column, not in the schedule column.
+        // The app column is the rightmost strip (all-apps cell pinned at
+        // its bottom); the schedule column ends before it starts.
         val allAppsRect = absRect(view, view.findViewById<View>(R.id.button_all_apps))
         assertTrue(
             "all-apps rect=$allAppsRect width=${view.width}",
-            allAppsRect.right <= view.width * 0.48 &&
+            allAppsRect.right > view.width * 0.9 &&
                 allAppsRect.bottom <= view.height &&
                 allAppsRect.bottom > view.height * 0.9,
         )
-        assertTrue("schedule left=${scheduleRect.left} width=${view.width}", scheduleRect.left >= view.width * 0.54)
+        assertTrue(
+            "schedule left=${scheduleRect.left} width=${view.width}",
+            scheduleRect.left >= view.width * 0.44,
+        )
+        val sectionRect = absRect(view, view.findViewById<View>(R.id.section_app_shortcuts))
+        assertTrue(
+            "schedule right=${scheduleRect.right} section left=${sectionRect.left}",
+            scheduleRect.right <= sectionRect.left + 1,
+        )
         // Outer-edge alignment (TextView resolves START/END to LEFT/RIGHT).
         val clockGrav = clock.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK
         val scheduleGrav = scheduleTitle.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK
@@ -1250,7 +1568,7 @@ class WidgetRemoteViewsTest {
         for (leaf in leaves) {
             val r = absRect(view, leaf)
             val inLeft = r.right <= view.width * 0.48
-            val inRight = r.left >= view.width * 0.52
+            val inRight = r.left >= view.width * 0.50
             assertTrue("leaf id=${leaf.id} crosses centre rect=$r", inLeft || inRight)
         }
     }

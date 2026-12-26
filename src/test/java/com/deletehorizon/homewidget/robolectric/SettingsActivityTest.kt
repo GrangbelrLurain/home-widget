@@ -12,6 +12,8 @@ import com.deletehorizon.homewidget.pure.Placement
 import com.deletehorizon.homewidget.pure.UrlPolicy
 import com.deletehorizon.homewidget.ui.SettingsActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,6 +155,70 @@ class SettingsActivityTest {
         val recreated = controller.get()
         val recreatedList = recreated.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
         assertEquals(1, recreatedList.childCount)
+    }
+
+    private fun allTexts(root: android.view.View): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(v: android.view.View) {
+            (v as? TextView)?.text?.toString()?.let { out += it }
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(root)
+        return out
+    }
+
+    @Test
+    fun seventhAppCanBeAddedMovedAndRemoved() {
+        WidgetFixtures.seedFakeIcons(7, 40)
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(
+                appShortcutComponents = WidgetFixtures.fakeShortcuts(6),
+            ),
+        )
+        val activity = launch()
+        // The unlimited hint is shown.
+        assertTrue(
+            allTexts(activity.findViewById(android.R.id.content)).any {
+                it == "자주 쓰는 앱을 원하는 만큼 추가할 수 있습니다. " +
+                    "위젯 오른쪽에 순서대로 표시되고 위아래로 밀어 볼 수 있습니다."
+            },
+        )
+        val addButton = activity.findViewById<android.widget.Button>(R.id.button_app_add)
+        assertEquals(true, addButton.isEnabled)
+        addButton.performClick()
+        val started = shadowOf(activity).nextStartedActivityForResult
+        assertNotNull("picker must open past six apps", started)
+        val data = android.content.Intent().apply {
+            putExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_COMPONENT,
+                WidgetFixtures.fakeShortcuts(7)[6],
+            )
+            putExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_LABEL,
+                "일곱 번째 앱",
+            )
+        }
+        shadowOf(activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, data)
+        val list = activity.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
+        assertEquals(7, list.childCount)
+        assertEquals(true, addButton.isEnabled)
+        // Rows: icon, label, up, down, remove. Move first row down, then
+        // remove the (new) first row: order changes and deletion work.
+        fun rowLabel(row: Int): String =
+            (list.getChildAt(row) as android.view.ViewGroup)
+                .getChildAt(1).let { (it as TextView).text.toString() }
+        val firstLabel = rowLabel(0)
+        (list.getChildAt(0) as android.view.ViewGroup).getChildAt(3).performClick()
+        assertEquals(false, rowLabel(0) == firstLabel)
+        assertEquals(7, list.childCount)
+        (list.getChildAt(0) as android.view.ViewGroup).getChildAt(4).performClick()
+        assertEquals(6, list.childCount)
+        // Saving keeps the remaining seven-then-six selection intact.
+        activity.findViewById<EditText>(R.id.input_base_url).setText("")
+        activity.findViewById<android.widget.Button>(R.id.button_save).performClick()
+        assertEquals(6, SettingsStore(context).load().appShortcutComponents.size)
     }
 
     @Test

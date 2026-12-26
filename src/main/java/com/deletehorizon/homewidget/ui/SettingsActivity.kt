@@ -96,7 +96,6 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var checkSchedule: CheckBox
     private lateinit var checkAppShortcuts: CheckBox
     private lateinit var buttonAppAdd: Button
-    private lateinit var textAppShortcutLimit: TextView
     private lateinit var textAppShortcutEmpty: TextView
     private lateinit var appShortcutList: LinearLayout
     private lateinit var groupPlacement: RadioGroup
@@ -251,7 +250,6 @@ class SettingsActivity : AppCompatActivity() {
         checkSchedule = findViewById(R.id.check_schedule)
         checkAppShortcuts = findViewById(R.id.check_app_shortcuts)
         buttonAppAdd = findViewById(R.id.button_app_add)
-        textAppShortcutLimit = findViewById(R.id.text_app_shortcut_limit)
         textAppShortcutEmpty = findViewById(R.id.text_app_shortcut_empty)
         appShortcutList = findViewById(R.id.app_shortcut_list)
         groupPlacement = findViewById(R.id.group_placement)
@@ -345,10 +343,6 @@ class SettingsActivity : AppCompatActivity() {
 
     /** "앱 추가": open the all-apps screen in picker mode (search included). */
     private fun addSelectedShortcut() {
-        if (selectedShortcuts.size >= AppShortcutLogic.MAX_APP_SHORTCUTS) {
-            textAppShortcutLimit.visibility = View.VISIBLE
-            return
-        }
         @Suppress("DEPRECATION")
         startActivityForResult(
             AllAppsActivity.pickerIntent(this, selectedShortcuts.map { it.component }),
@@ -365,7 +359,7 @@ class SettingsActivity : AppCompatActivity() {
         val component = ComponentName.unflattenFromString(flat) ?: return
         val label = data.getStringExtra(AllAppsActivity.EXTRA_RESULT_LABEL)
             ?: AppIcons.labelFor(this, component)
-        // Duplicates and over-cap picks are refused by the pure add().
+        // Duplicate picks are refused by the pure add().
         selectedShortcuts = AppShortcutLogic.add(
             selectedShortcuts,
             AppChoice(flat, label),
@@ -373,13 +367,24 @@ class SettingsActivity : AppCompatActivity() {
         rebuildShortcutRows()
     }
 
+    // Icons already loaded by this screen instance: rebuilding the rows on
+    // every move/remove must not re-query the package manager per row, so
+    // a long shortcut list stays smooth to reorder and scroll.
+    private val shortcutIconCache = mutableMapOf<String, android.graphics.Bitmap?>()
+
+    private fun shortcutIcon(component: ComponentName?, iconPx: Int): android.graphics.Bitmap? {
+        if (component == null) return null
+        val key = component.flattenToString()
+        return shortcutIconCache.getOrPut(key) {
+            AppIcons.bitmap(this, component, iconPx)
+        }
+    }
+
     private fun rebuildShortcutRows() {
         appShortcutList.removeAllViews()
         textAppShortcutEmpty.visibility =
             if (selectedShortcuts.isEmpty()) View.VISIBLE else View.GONE
-        val atLimit = selectedShortcuts.size >= AppShortcutLogic.MAX_APP_SHORTCUTS
-        textAppShortcutLimit.visibility = if (atLimit) View.VISIBLE else View.GONE
-        buttonAppAdd.isEnabled = !atLimit
+        buttonAppAdd.isEnabled = true
         val density = resources.displayMetrics.density
         val iconPx = (40 * density).toInt().coerceAtLeast(1)
         val buttonPx = (48 * density).toInt().coerceAtLeast(1)
@@ -392,9 +397,7 @@ class SettingsActivity : AppCompatActivity() {
             val iconView = android.widget.ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
                 contentDescription = choice.label
-                if (component != null) {
-                    setImageBitmap(AppIcons.bitmap(this@SettingsActivity, component, iconPx))
-                }
+                setImageBitmap(shortcutIcon(component, iconPx))
             }
             val labelView = TextView(this).apply {
                 text = choice.label

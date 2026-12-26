@@ -19,19 +19,40 @@ import com.deletehorizon.homewidget.pure.AppShortcutLogic
  * Every load first checks that the app is still installed and enabled, so a
  * deleted or disabled app disappears even if its icon was drawn before in
  * this process. The widget cache is keyed by package lastUpdateTime (an app
- * update therefore gets fresh icons) and bounded to [MAX_WIDGET_CACHE]
- * entries with LRU eviction; the all-apps screen loads through
+ * update therefore gets fresh icons) and bounded by both entry count
+ * ([MAX_WIDGET_CACHE]) and total bytes ([MAX_WIDGET_CACHE_BYTES]) with LRU
+ * eviction, so a long shortcut list stays cached across renders without
+ * growing memory without bound; the all-apps screen loads through
  * [loadUncached] instead, so its many icons never enter the widget cache
  * and are released when that screen closes.
  */
 object AppIcons {
 
-    const val MAX_WIDGET_CACHE = 24
+    /**
+     * Entry bound for the widget icon cache. The vertical app column can
+     * hold far more than the old six shortcuts, and a 24-entry cache would
+     * evict still-needed icons on every render with such a list.
+     */
+    const val MAX_WIDGET_CACHE = 160
 
-    // Access-ordered LRU: eldest entry is evicted past the cap.
+    /** Byte bound kept alongside the entry bound so memory stays capped. */
+    const val MAX_WIDGET_CACHE_BYTES = 8_000_000
+
+    // Access-ordered LRU; evictLocked() enforces both bounds after each put.
     private val widgetCache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean =
-            size > MAX_WIDGET_CACHE
+            false
+    }
+
+    @Synchronized
+    private fun evictLocked() {
+        while (widgetCache.isNotEmpty() &&
+            (widgetCache.size > MAX_WIDGET_CACHE ||
+                widgetCache.values.sumOf { it.byteCount } > MAX_WIDGET_CACHE_BYTES)
+        ) {
+            val eldest = widgetCache.keys.first()
+            widgetCache.remove(eldest)
+        }
     }
 
     /** All launchable apps with labels, sorted by label. Call off the main thread. */
@@ -128,8 +149,18 @@ object AppIcons {
         widgetCache[key]?.let { return it }
         val loaded = loadBitmap(context, component, sizePx) ?: return null
         widgetCache[key] = loaded
+        evictLocked()
         return loaded
     }
+
+    /**
+     * True when [component] is currently installed and enabled (the same
+     * check [bitmap] performs before its cache). Used to resolve the
+     * widget's shortcut list before any icon bitmaps are loaded.
+     */
+    @Synchronized
+    fun isInstalledAndEnabled(context: Context, component: ComponentName): Boolean =
+        installedLastUpdateTime(context, component) != null
 
     /**
      * Same installed/enabled checks and downscaling as [bitmap], but never
@@ -145,6 +176,7 @@ object AppIcons {
     @Synchronized
     internal fun seed(component: String, sizePx: Int, bitmap: Bitmap, lastUpdateTime: Long) {
         widgetCache["$component@$lastUpdateTime@$sizePx"] = bitmap
+        evictLocked()
     }
 
     @Synchronized

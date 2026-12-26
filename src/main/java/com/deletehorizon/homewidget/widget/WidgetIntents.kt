@@ -12,6 +12,7 @@ import com.deletehorizon.homewidget.pure.ScheduleLogic
 import com.deletehorizon.homewidget.pure.ScheduleSource
 import com.deletehorizon.homewidget.pure.UnifiedScheduleItem
 import com.deletehorizon.homewidget.ui.AllAppsActivity
+import com.deletehorizon.homewidget.ui.AppShortcutLauncherActivity
 import com.deletehorizon.homewidget.ui.EventDetailActivity
 import java.time.Instant
 import java.time.LocalDate
@@ -145,6 +146,30 @@ object WidgetIntents {
     /** Trip row: only https URLs on the configured host (enforced by the caller too). */
     fun serverUrlIntent(url: String): Intent? =
         Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    /**
+     * App-column template: one mutable PendingIntent for the whole column
+     * ListView, aimed only at this app's own trampoline activity. The host
+     * merges each item's fill-in intent into it on tap.
+     */
+    fun appColumnTemplatePending(context: Context, requestCode: Int): PendingIntent {
+        val intent = Intent(context, AppShortcutLauncherActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    /** Per-item fill-in naming the tapped shortcut app (component + label). */
+    fun appShortcutFillInIntent(component: ComponentName, label: String): Intent =
+        Intent().apply {
+            putExtra(AppShortcutLauncherActivity.EXTRA_COMPONENT, component.flattenToString())
+            putExtra(AppShortcutLauncherActivity.EXTRA_LABEL, label)
+        }
 
     /** Shortcut tap: launch this explicit app component in a new task. */
     fun appIntent(component: ComponentName): Intent =

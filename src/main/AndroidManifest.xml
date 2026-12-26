@@ -94,6 +94,19 @@
             android:label="전체 앱"
             android:taskAffinity="com.deletehorizon.homewidget.allapps" />
 
+        <!-- App-column tap trampoline: invisible (NoDisplay, finishes in
+             onCreate), own task, never in recents or history, not exported.
+             The mutable collection template pending intent targets only
+             this activity; it verifies the tapped app is a saved shortcut
+             before launching it. -->
+        <activity
+            android:name=".ui.AppShortcutLauncherActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity="com.deletehorizon.homewidget.appshortcut"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <activity
             android:name=".ui.EventDetailActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"

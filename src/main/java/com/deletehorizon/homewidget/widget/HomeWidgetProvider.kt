@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import com.deletehorizon.homewidget.data.AppColumnStateStore
 import com.deletehorizon.homewidget.data.CacheStore
 import com.deletehorizon.homewidget.pure.RefreshProgress
 import com.deletehorizon.homewidget.work.WorkScheduler
@@ -22,6 +23,12 @@ class HomeWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         WorkScheduler.scheduleAll(context)
         WorkScheduler.enqueueImmediate(context)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        val store = AppColumnStateStore(context)
+        for (id in appWidgetIds) store.clearWidget(id)
     }
 
     override fun onDisabled(context: Context) {

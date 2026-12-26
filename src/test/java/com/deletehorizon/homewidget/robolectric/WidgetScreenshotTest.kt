@@ -1,5 +1,6 @@
 package com.deletehorizon.homewidget.robolectric
 
+import android.appwidget.AppWidgetHostView
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -91,7 +92,7 @@ class WidgetScreenshotTest {
                 for (scenario in Scenario.values()) {
                     val model = scenarioModel(scenario)
                     val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 9)
-                    val view = rv.apply(context, FrameLayout(context))
+                    val view = rv.apply(context, AppWidgetHostView(context))
                     if (regularTypeface != null) applyFont(view, regularTypeface, boldTypeface)
                     val wPx = (wDp * 2f).toInt()
                     val hPx = (hDp * 2f).toInt()
@@ -150,7 +151,7 @@ class WidgetScreenshotTest {
             val spec = LayoutModel.specForSize(wDp.toDouble(), hDp.toDouble())
             for (bg in Bg.values()) {
                 val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 9)
-                val view = rv.apply(context, FrameLayout(context))
+                val view = rv.apply(context, AppWidgetHostView(context))
                 if (regularTypeface != null) applyFont(view, regularTypeface, boldTypeface)
                 val wPx = (wDp * 2f).toInt()
                 val hPx = (hDp * 2f).toInt()
@@ -205,7 +206,7 @@ class WidgetScreenshotTest {
         for ((sizeName, wDp, hDp) in tripSizes) {
             val spec = LayoutModel.specForSize(wDp.toDouble(), hDp.toDouble())
             val rv = WidgetRenderer.buildRemoteViews(context, spec, model, widgetId = 9)
-            val view = rv.apply(context, FrameLayout(context))
+            val view = rv.apply(context, AppWidgetHostView(context))
             if (regularTypeface != null) applyFont(view, regularTypeface, boldTypeface)
             val wPx = (wDp * 2f).toInt()
             val hPx = (hDp * 2f).toInt()
@@ -300,7 +301,7 @@ class WidgetScreenshotTest {
         val entry = LayoutModel.entryForSize(360.0, 700.0)
         val spec = LayoutModel.specForSize(entry.widthDp, entry.heightDp)
         val rv = WidgetRenderer.buildRemoteViews(context, spec, refreshingModel, widgetId = 9)
-        val view = rv.apply(context, FrameLayout(context))
+        val view = rv.apply(context, AppWidgetHostView(context))
         if (regular != null) applyFont(view, regular, bold)
         val wPx = 720
         val hPx = 1400

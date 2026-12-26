@@ -30,11 +30,13 @@ object WidgetRequestCodes {
     const val OFFSET_FIRST_SLOT = 10 // slots use OFFSET_FIRST_SLOT + slot (1..48)
     const val MAX_SLOT = 48
     const val OFFSET_SCHEDULE_EMPTY = 60
-    const val OFFSET_FIRST_SHORTCUT = 70 // shortcut cells use + slot (1..6)
     const val OFFSET_ALL_APPS = 77
 
+    /** Mutable template PendingIntent for the app column collection. */
+    const val OFFSET_APP_COLUMN_TEMPLATE = 78
+
     /** Largest offset ever handed out inside a widget block. */
-    const val MAX_OFFSET = OFFSET_ALL_APPS
+    const val MAX_OFFSET = OFFSET_APP_COLUMN_TEMPLATE
 
     fun base(widgetId: Int): Int {
         val id = widgetId.coerceIn(0, MAX_WIDGET_ID)
@@ -43,7 +45,7 @@ object WidgetRequestCodes {
 
     fun slot(widgetId: Int, slot: Int): Int = base(widgetId) + OFFSET_FIRST_SLOT + slot
 
-    fun shortcut(widgetId: Int, slot: Int): Int = base(widgetId) + OFFSET_FIRST_SHORTCUT + slot
+    fun appColumnTemplate(widgetId: Int): Int = base(widgetId) + OFFSET_APP_COLUMN_TEMPLATE
 
     fun allApps(widgetId: Int): Int = base(widgetId) + OFFSET_ALL_APPS
 }

@@ -10,16 +10,22 @@ class AppShortcutsTest {
         AppChoice("com.example.app$n/.MainActivity", label)
 
     @Test
-    fun addAppendsUpToSixAndSkipsDuplicates() {
+    fun addAppendsWithoutCountLimitAndSkipsDuplicates() {
         var list = emptyList<AppChoice>()
-        for (i in 1..6) list = AppShortcutLogic.add(list, choice(i))
-        assertEquals(6, list.size)
-        // Seventh is refused (settings shows the limit guidance then).
-        assertEquals(list, AppShortcutLogic.add(list, choice(7)))
-        // Duplicate component is refused even below the cap.
+        for (i in 1..30) list = AppShortcutLogic.add(list, choice(i))
+        assertEquals(30, list.size)
+        // The seventh (and thirtieth) app is accepted: no count limit.
+        assertEquals(choice(7), list[6])
+        // Duplicate component is still refused.
         val withDup = AppShortcutLogic.add(listOf(choice(1)), choice(1, "다른 이름"))
         assertEquals(1, withDup.size)
         assertEquals("앱1", withDup[0].label)
+        assertEquals(30, AppShortcutLogic.add(list, choice(1)).size)
+        // Move/remove keep working on a long list.
+        val moved = AppShortcutLogic.move(list, 29, -1)
+        assertEquals(list[28], moved[29])
+        assertEquals(list[29], moved[28])
+        assertEquals(29, AppShortcutLogic.removeAt(list, 0).size)
     }
 
     @Test

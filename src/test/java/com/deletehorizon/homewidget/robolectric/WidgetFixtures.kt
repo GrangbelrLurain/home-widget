@@ -209,27 +209,33 @@ object WidgetFixtures {
 
     const val FAKE_LAST_UPDATE = 42L
 
+    /** [count] fake shortcut components (example packages only). */
+    fun fakeShortcuts(count: Int): List<String> =
+        (1..count).map { "com.example.fakeapp$it/com.example.fakeapp$it.Activity$it" }
+
     /**
      * Registers the fake packages in the shadow PackageManager (so the
      * installed/enabled + lastUpdateTime checks pass) and seeds the icon
      * cache with distinct solid-color fake icons at [sizePx].
      */
-    fun seedFakeIcons(sizePx: Int) {
+    fun seedFakeIcons(sizePx: Int) = seedFakeIcons(FAKE_SHORTCUTS.size, sizePx)
+
+    fun seedFakeIcons(count: Int, sizePx: Int) {
         val context = RuntimeEnvironment.getApplication()
         val pm = context.packageManager
-        FAKE_SHORTCUTS.forEachIndexed { index, flat ->
+        fakeShortcuts(count).forEachIndexed { index, flat ->
             val component = fakeComponent(flat)
             val appInfo = android.content.pm.ApplicationInfo().apply {
                 packageName = component.packageName
                 enabled = true
-                nonLocalizedLabel = FAKE_LABELS[index]
+                nonLocalizedLabel = FAKE_LABELS[index % FAKE_LABELS.size]
             }
             val activityInfo = android.content.pm.ActivityInfo().apply {
                 packageName = component.packageName
                 name = component.className
                 enabled = true
                 applicationInfo = appInfo
-                nonLocalizedLabel = FAKE_LABELS[index]
+                nonLocalizedLabel = FAKE_LABELS[index % FAKE_LABELS.size]
             }
             val packageInfo = android.content.pm.PackageInfo().apply {
                 packageName = component.packageName
@@ -257,11 +263,14 @@ object WidgetFixtures {
     fun fakeComponent(flat: String): ComponentName = ComponentName.unflattenFromString(flat)!!
 
     /** [model] with the six fake shortcuts selected and the column enabled. */
-    fun withFakeShortcuts(model: RenderModel): RenderModel =
+    fun withFakeShortcuts(model: RenderModel): RenderModel = withFakeShortcuts(model, FAKE_SHORTCUTS.size)
+
+    /** [model] with [count] fake shortcuts selected and the column enabled. */
+    fun withFakeShortcuts(model: RenderModel, count: Int): RenderModel =
         model.copy(
             prefs = model.prefs.copy(
                 showAppShortcuts = true,
-                appShortcutComponents = FAKE_SHORTCUTS,
+                appShortcutComponents = fakeShortcuts(count),
             ),
         )
 }

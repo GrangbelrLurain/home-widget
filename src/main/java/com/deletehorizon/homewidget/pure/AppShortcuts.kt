@@ -8,11 +8,9 @@ data class AppChoice(val component: String, val label: String)
 /** Pure list logic for the app shortcut picker and the all-apps search. */
 object AppShortcutLogic {
 
-    const val MAX_APP_SHORTCUTS = 6
-
-    /** Appends [choice] unless already selected or the list is full. */
+    /** Appends [choice] unless already selected. There is no count limit. */
     fun add(list: List<AppChoice>, choice: AppChoice): List<AppChoice> =
-        if (list.size >= MAX_APP_SHORTCUTS || list.any { it.component == choice.component }) {
+        if (list.any { it.component == choice.component }) {
             list
         } else {
             list + choice

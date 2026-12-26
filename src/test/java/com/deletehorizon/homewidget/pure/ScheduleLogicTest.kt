@@ -659,7 +659,6 @@ class ScheduleLogicTest {
                     fontScale = fontScale,
                     weatherRowVisible = true,
                     weatherDetailVisible = height >= 350,
-                    appRowVisible = true,
                 )
                 val heights = LayoutModel.scheduleRowHeights(input)
                 val available = LayoutModel.scheduleAvailableHeightDp(input)
@@ -690,7 +689,7 @@ class ScheduleLogicTest {
         val tall = LayoutModel.ScheduleSpaceInput(
             kind = LayoutModel.kindForSize(360.0, 900.0),
             widthDp = 360.0, heightDp = 900.0,
-            weatherRowVisible = true, weatherDetailVisible = true, appRowVisible = true,
+            weatherRowVisible = true, weatherDetailVisible = true,
         )
         val tallRows = ScheduleLogic.displayRowsWithinHeight(
             annotated, today,

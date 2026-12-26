@@ -17,9 +17,7 @@ class WidgetRequestCodesTest {
             codes += WidgetRequestCodes.slot(widgetId, slot)
         }
         codes += WidgetRequestCodes.base(widgetId) + WidgetRequestCodes.OFFSET_SCHEDULE_EMPTY
-        for (slot in 1..6) {
-            codes += WidgetRequestCodes.shortcut(widgetId, slot)
-        }
+        codes += WidgetRequestCodes.appColumnTemplate(widgetId)
         codes += WidgetRequestCodes.allApps(widgetId)
         return codes
     }

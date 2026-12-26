@@ -38,23 +38,23 @@ object LayoutModel {
     /** Gap above every day header except the first displayed row. */
     const val HEADER_GAP_DP = 8.0
 
-    /** Bottom app row shows only at or above this widget width. */
-    const val APP_ROW_MIN_WIDTH_DP = 300.0
+    /** The right-side app column shows only at or above this widget width. */
+    const val APP_COLUMN_MIN_WIDTH_DP = 300.0
 
-    /** Height of one bottom-row cell (48dp touch target). */
-    const val APP_ROW_HEIGHT_DP = 48.0
+    /** Width of the vertical app column at the widget's right edge. */
+    const val APP_COLUMN_WIDTH_DP = 56.0
 
-    /** Gap above the bottom app row. */
-    const val APP_ROW_TOP_GAP_DP = 8.0
+    /** Gap between the main content and the app column (column marginStart). */
+    const val APP_COLUMN_GAP_DP = 8.0
 
-    /** Total height charged for the bottom app row (cells + top gap). */
-    const val APP_ROW_TOTAL_DP = APP_ROW_HEIGHT_DP + APP_ROW_TOP_GAP_DP
+    /** Height of one app-column cell (48dp touch target, icon 40dp inside). */
+    const val APP_CELL_HEIGHT_DP = 48.0
 
-    /** Every bottom-row cell (icons plus the all-apps cell) is at least this wide. */
-    const val APP_ROW_MIN_CELL_WIDTH_DP = 44.0
+    /** Icon size inside one app-column cell. */
+    const val APP_ICON_SIZE_DP = 40.0
 
-    /** Left-column weight share of the unfolded layout (44 : 12 : 44). */
-    private const val UNFOLDED_LEFT_SHARE = 0.44
+    /** App cells (in addition to the always-visible all-apps cell) that must fit. */
+    const val APP_COLUMN_MIN_CELLS = 2
 
     fun kindForSize(widthDp: Double, heightDp: Double): LayoutKind = when {
         widthDp >= 600.0 -> LayoutKind.UNFOLDED
@@ -196,20 +196,16 @@ object LayoutModel {
         val bannerVisible: Boolean = false,
         val weatherRowVisible: Boolean = false,
         val weatherDetailVisible: Boolean = false,
-        /**
-         * The bottom app row is shown. On single-column layouts its height is
-         * subtracted from the schedule space; on the unfolded layout the row
-         * lives in the left column, so the schedule column is untouched.
-         */
-        val appRowVisible: Boolean = false,
     )
 
     /**
      * Height (dp) available to the schedule display rows: the widget height
-     * minus the outer margins, the schedule section margin, the date/weather
-     * section (single-column layouts only) and, when shown there, the bottom
-     * app row. Conservative by construction (the line-height factor leaves
-     * headroom), so rows fitted into this height are never clipped.
+     * minus the outer margins, the schedule section margin and the
+     * date/weather section (single-column layouts only). The app column
+     * stands beside the content at the right edge, so it charges no height
+     * (the old bottom row used to charge its 56dp here). Conservative by
+     * construction (the line-height factor leaves headroom), so rows fitted
+     * into this height are never clipped.
      * [ScheduleLogic.displayRowsWithinHeight] picks the item set whose summed
      * row heights fit inside it.
      */
@@ -226,9 +222,6 @@ object LayoutModel {
                 weatherRowVisible = input.weatherRowVisible,
                 weatherDetailVisible = input.weatherDetailVisible,
             )
-        }
-        if (input.appRowVisible && input.kind != LayoutKind.UNFOLDED) {
-            fixed += APP_ROW_TOTAL_DP
         }
         return (input.heightDp - fixed).coerceAtLeast(0.0)
     }
@@ -277,88 +270,43 @@ object LayoutModel {
         return height
     }
 
-    /** Inputs for the bottom app row plan. */
-    data class AppRowInput(
-        val kind: LayoutKind,
+    /** Inputs for the right-side app column plan. */
+    data class AppColumnInput(
         val widthDp: Double,
         val heightDp: Double,
-        val fontScale: Float = 1f,
-        val textSize: TextSizeSetting = TextSizeSetting.NORMAL,
         val marginDp: Int = 20,
         /** The user-facing "앱 바로가기" display toggle. */
         val enabled: Boolean = true,
-        val showSchedule: Boolean = true,
-        val showDateWeather: Boolean = true,
-        val bannerVisible: Boolean = false,
-        val weatherRowVisible: Boolean = false,
-        val weatherDetailVisible: Boolean = false,
-        /** Number of selected shortcut apps (before render-time skipping). */
-        val selectedCount: Int = 0,
     )
 
-    data class AppRowPlan(val visible: Boolean, val iconCount: Int)
+    /**
+     * [visibleCells] is how many app cells fit on screen (the fixed
+     * "전체 앱" cell below the list is not counted). It drives the rolling
+     * repeat calculation (see [AppColumnRolling]).
+     */
+    data class AppColumnPlan(val visible: Boolean, val visibleCells: Int)
 
     /**
-     * Whether the bottom app row shows and how many icon cells are filled
-     * (the "전체 앱" cell is always last and always remains). The row shows
-     * only for widgets at least [APP_ROW_MIN_WIDTH_DP] wide and only when the
-     * height holds the fixed lines, the row itself ([APP_ROW_TOTAL_DP]) and,
-     * when the schedule is on, three schedule rows (a day header, a normal
-     * item and the enlarged next item). The icon count is reduced so every
-     * cell stays at least [APP_ROW_MIN_CELL_WIDTH_DP] wide, measured on the
-     * real row width: the widget width minus the effective margins, or the
-     * left column width on the unfolded layout (the row lives there).
+     * Whether the vertical app column at the right edge shows, in every
+     * layout kind (same position everywhere). It shows only for widgets at
+     * least [APP_COLUMN_MIN_WIDTH_DP] wide, and only when the inner height
+     * (widget height minus the effective outer margins) fits at least
+     * [APP_COLUMN_MIN_CELLS] app cells plus the fixed all-apps cell. The
+     * column stands beside the content, so fixed text lines and the
+     * schedule do not consume its height.
      */
-    fun appShortcutsPlan(input: AppRowInput): AppRowPlan {
-        if (!input.enabled || input.widthDp < APP_ROW_MIN_WIDTH_DP || input.heightDp <= 0.0) {
-            return AppRowPlan(visible = false, iconCount = 0)
+    fun appColumnPlan(input: AppColumnInput): AppColumnPlan {
+        if (!input.enabled || input.widthDp < APP_COLUMN_MIN_WIDTH_DP || input.heightDp <= 0.0) {
+            return AppColumnPlan(visible = false, visibleCells = 0)
         }
-        val scale = input.fontScale.coerceAtLeast(0.1f) * textScale(input.textSize)
         val margin = effectiveMarginDp(input.heightDp, input.marginDp).toDouble()
-        var fixed = 2.0 * margin
-        if (input.kind == LayoutKind.UNFOLDED) {
-            if (input.showDateWeather) {
-                fixed += dateSectionHeightDp(
-                    kind = input.kind,
-                    scale = scale,
-                    bannerVisible = input.bannerVisible,
-                    weatherRowVisible = input.weatherRowVisible,
-                    weatherDetailVisible = input.weatherDetailVisible,
-                )
-            }
-        } else {
-            fixed += SECTION_MARGIN_DP
-            if (input.showDateWeather) {
-                fixed += dateSectionHeightDp(
-                    kind = input.kind,
-                    scale = scale,
-                    bannerVisible = input.bannerVisible,
-                    weatherRowVisible = input.weatherRowVisible,
-                    weatherDetailVisible = input.weatherDetailVisible,
-                )
-            }
+        val innerHeightDp = input.heightDp - 2.0 * margin
+        val fittingCells = kotlin.math.floor(innerHeightDp / APP_CELL_HEIGHT_DP).toInt()
+        val appCells = fittingCells - 1
+        if (appCells < APP_COLUMN_MIN_CELLS) {
+            return AppColumnPlan(visible = false, visibleCells = 0)
         }
-        var required = fixed + APP_ROW_TOTAL_DP
-        if (input.showSchedule) {
-            val heights = rowHeights(input.kind, scale)
-            required += heights.headerDp + heights.itemDp + heights.nextItemDp
-        }
-        if (input.heightDp < required) return AppRowPlan(visible = false, iconCount = 0)
-        val rowWidthDp = if (input.kind == LayoutKind.UNFOLDED) {
-            (input.widthDp - 2.0 * margin) * UNFOLDED_LEFT_SHARE
-        } else {
-            input.widthDp - 2.0 * margin
-        }
-        if (rowWidthDp < APP_ROW_MIN_CELL_WIDTH_DP) {
-            return AppRowPlan(visible = false, iconCount = 0)
-        }
-        val maxCells = kotlin.math.floor(rowWidthDp / APP_ROW_MIN_CELL_WIDTH_DP).toInt()
-        val count = minOf(
-            maxCells - 1,
-            input.selectedCount,
-            AppShortcutLogic.MAX_APP_SHORTCUTS,
-        ).coerceAtLeast(0)
-        return AppRowPlan(visible = true, iconCount = count)
+        return AppColumnPlan(visible = true, visibleCells = appCells)
     }
 
     fun textScale(setting: TextSizeSetting): Float = when (setting) {
