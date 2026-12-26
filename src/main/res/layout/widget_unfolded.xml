@@ -162,6 +162,15 @@
                         android:layout_marginStart="8dp"
                         android:contentDescription="@string/refresh_desc"
                         android:src="@drawable/ic_refresh" />
+                    <ProgressBar
+                        android:id="@+id/progress_refresh"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="@string/refreshing_desc"
+                        android:indeterminate="true"
+                        android:indeterminateDrawable="@drawable/ic_refresh_progress"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <FrameLayout

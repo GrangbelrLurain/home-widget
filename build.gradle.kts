@@ -25,8 +25,8 @@ extensions.configure<BaseAppModuleExtension>("android") {
         applicationId = "com.deletehorizon.homewidget"
         minSdk = 31
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 10
+        versionName = "1.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

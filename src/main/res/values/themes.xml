@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar" />
+
+    <!-- Bottom-sheet style detail window: translucent window over a dim
+         scrim drawn by the layout root; the sheet itself is bottom aligned. -->
+    <style name="EventDetailTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@style/EventDetailWindowAnimation</item>
+    </style>
+
+    <style name="EventDetailWindowAnimation">
+        <item name="android:windowEnterAnimation">@anim/event_detail_enter</item>
+        <item name="android:windowExitAnimation">@anim/event_detail_exit</item>
+    </style>
 </resources>

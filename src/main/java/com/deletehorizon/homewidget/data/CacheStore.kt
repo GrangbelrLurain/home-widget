@@ -37,6 +37,16 @@ class CacheStore(context: Context) {
         get() = prefs.getLong(KEY_EVENTS_AT, -1L).takeIf { it >= 0 }?.let { Instant.ofEpochMilli(it) }
         set(value) = prefs.edit().putLong(KEY_EVENTS_AT, value?.toEpochMilli() ?: -1L).apply()
 
+    /**
+     * Start of the current manual refresh, while the widget shows its
+     * progress indicator. Cleared by the refresh worker when it finishes;
+     * renders 30s later ignore a leftover value (see RefreshProgress), so a
+     * killed worker never leaves the spinner stuck.
+     */
+    var refreshStartedAt: Instant?
+        get() = prefs.getLong(KEY_REFRESH_STARTED_AT, -1L).takeIf { it >= 0 }?.let { Instant.ofEpochMilli(it) }
+        set(value) = prefs.edit().putLong(KEY_REFRESH_STARTED_AT, value?.toEpochMilli() ?: -1L).apply()
+
     fun saveGoodDashboard(json: String, at: Instant) {
         prefs.edit()
             .putString(KEY_DASHBOARD, json)
@@ -57,5 +67,6 @@ class CacheStore(context: Context) {
         private const val KEY_CALENDAR_STATUS = "calendar_load_status"
         private const val KEY_EVENTS = "device_events_json"
         private const val KEY_EVENTS_AT = "device_events_read_at"
+        private const val KEY_REFRESH_STARTED_AT = "refresh_started_at"
     }
 }

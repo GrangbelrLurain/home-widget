@@ -51,10 +51,11 @@ internal suspend fun runRefresh(
     runAttemptCount: Int,
     loadToken: () -> TokenLoadResult = { TokenStore(context).load() },
 ): Boolean {
-    val settings = SettingsStore(context)
-    val prefs = settings.load()
     val cache = CacheStore(context)
     var retryForUnreadableToken = false
+    try {
+    val settings = SettingsStore(context)
+    val prefs = settings.load()
 
     if (mode == WorkScheduler.MODE_FULL) {
         when (val tokenResult = loadToken()) {
@@ -111,6 +112,12 @@ internal suspend fun runRefresh(
         }
     }
 
-    WidgetUpdater.updateAll(context)
+    } finally {
+        // Success, failure and offline all land here: the progress marker
+        // is cleared before the final render shows the refresh icon again.
+        // (If the process dies instead, renders >=30s later ignore it.)
+        cache.refreshStartedAt = null
+        WidgetUpdater.updateAll(context)
+    }
     return retryForUnreadableToken
 }

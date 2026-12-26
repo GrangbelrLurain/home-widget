@@ -5,9 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.content.ComponentName
+import android.provider.CalendarContract
 import com.deletehorizon.homewidget.data.DeviceCalendarReader
+import com.deletehorizon.homewidget.pure.CalendarInsert
+import com.deletehorizon.homewidget.pure.ScheduleLogic
+import com.deletehorizon.homewidget.pure.ScheduleSource
+import com.deletehorizon.homewidget.pure.UnifiedScheduleItem
+import com.deletehorizon.homewidget.pure.todayInKst
 import com.deletehorizon.homewidget.ui.AllAppsActivity
+import com.deletehorizon.homewidget.ui.EventDetailActivity
 import java.time.Instant
+import java.time.LocalDate
 
 object WidgetIntents {
 
@@ -30,18 +38,67 @@ object WidgetIntents {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    /** Date tap: open the calendar app at today. */
-    fun calendarIntent(context: Context, now: Instant = Instant.now()): Intent {
-        val view = Intent(Intent.ACTION_VIEW).apply {
-            data = Uri.parse("content://com.android.calendar/time/${now.toEpochMilli()}")
+    /** Date-line tap: insert a new event starting on the tapped date (today). */
+    fun addEventIntent(
+        date: LocalDate,
+        now: Instant = Instant.now(),
+    ): Intent {
+        val range = CalendarInsert.rangeFor(date, now)
+        return Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, range.start.toEpochMilli())
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, range.end.toEpochMilli())
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (context.packageManager.resolveActivity(view, 0) != null) return view
-        for (pkg in listOf("com.google.android.calendar", "com.android.calendar", "com.samsung.android.calendar")) {
-            context.packageManager.getLaunchIntentForPackage(pkg)?.let { return it }
-        }
-        return view
     }
+
+    /** [addEventIntent] for today, or null when no app handles inserting events. */
+    fun addEventIntentOrNull(context: Context, now: Instant = Instant.now()): Intent? {
+        val intent = addEventIntent(todayInKst(now), now)
+        return intent.takeIf { context.packageManager.resolveActivity(it, 0) != null }
+    }
+
+    /**
+     * Schedule-row tap: open the in-app detail sheet for this item. Extras
+     * carry only the stable key (itinerary id, or device eventId + start);
+     * the data URI differs per item so PendingIntents never overwrite each
+     * other. No address or URL is placed in the intent.
+     */
+    fun eventDetailIntent(context: Context, item: UnifiedScheduleItem): Intent =
+        Intent(context, EventDetailActivity::class.java).apply {
+            data = Uri.Builder()
+                .scheme("homewidget")
+                .authority("event-detail")
+                .appendPath(ScheduleLogic.stableKey(item))
+                .build()
+            putExtra(EventDetailActivity.EXTRA_MODE, EventDetailActivity.MODE_DETAIL)
+            putExtra(EventDetailActivity.EXTRA_SOURCE, item.source.name)
+            if (item.source == ScheduleSource.ITINERARY) {
+                putExtra(EventDetailActivity.EXTRA_ITINERARY_ID, item.itineraryId.orEmpty())
+            } else {
+                putExtra(
+                    EventDetailActivity.EXTRA_DEVICE_EVENT_ID,
+                    item.deviceEventId ?: -1L,
+                )
+                putExtra(
+                    EventDetailActivity.EXTRA_START_EPOCH_MILLI,
+                    item.startInstant?.toEpochMilli() ?: -1L,
+                )
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    /** Overflow-line tap: the full schedule list (same activity, list mode). */
+    fun scheduleListIntent(context: Context): Intent =
+        Intent(context, EventDetailActivity::class.java).apply {
+            data = Uri.Builder()
+                .scheme("homewidget")
+                .authority("schedule-list")
+                .appendPath("all")
+                .build()
+            putExtra(EventDetailActivity.EXTRA_MODE, EventDetailActivity.MODE_LIST)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
 
     /** Device event row: open that event in the calendar app. */
     fun calendarEventIntent(context: Context, eventId: Long): Intent =

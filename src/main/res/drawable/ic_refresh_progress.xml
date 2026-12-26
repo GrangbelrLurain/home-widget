@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static arc used as the ProgressBar indeterminate drawable while a
+     manual refresh runs; it replaces the refresh icon in the weather row
+     (with the same baked shadow treatment as ic_refresh). -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromDegrees="0"
+    android:pivotX="50%"
+    android:pivotY="50%"
+    android:toDegrees="360">
+    <vector
+        android:width="18dp"
+        android:height="18dp"
+        android:viewportWidth="24"
+        android:viewportHeight="24">
+        <group android:translateX="1" android:translateY="1.2">
+            <path
+                android:strokeColor="#E6000000"
+                android:strokeWidth="2.5"
+                android:strokeLineCap="round"
+                android:fillColor="#00000000"
+                android:pathData="M12,4 A8,8 0 1 1 4,12" />
+        </group>
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M12,4 A8,8 0 1 1 4,12" />
+    </vector>
+</rotate>

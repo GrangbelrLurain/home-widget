@@ -58,6 +58,15 @@ object DashboardParser {
                 continue
             }
             val title = o.optStringOrNull("title") ?: continue
+            // Newer servers send address/lat/lng/mapUrl; older servers omit
+            // them. Coordinates are kept only when BOTH are present and in
+            // range; a lone or invalid coordinate discards the pair.
+            val rawLat = o.optDoubleOrNull("lat")
+            val rawLng = o.optDoubleOrNull("lng")
+            val hasValidPair = rawLat != null && rawLng != null &&
+                rawLat in -90.0..90.0 && rawLng in -180.0..180.0
+            val lat = if (hasValidPair) rawLat else null
+            val lng = if (hasValidPair) rawLng else null
             out += ItineraryItem(
                 id = o.optStringOrNull("id") ?: "",
                 tripId = o.optStringOrNull("tripId") ?: "",
@@ -67,6 +76,10 @@ object DashboardParser {
                 startTime = o.optStringOrNull("startTime")?.let { parseTime(it) },
                 placeName = o.optStringOrNull("placeName"),
                 url = o.optStringOrNull("url") ?: "",
+                address = o.optStringOrNull("address"),
+                lat = lat,
+                lng = lng,
+                mapUrl = o.optStringOrNull("mapUrl"),
             )
         }
         return out

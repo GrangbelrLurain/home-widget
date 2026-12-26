@@ -5,4 +5,8 @@
     <color name="widget_shadow">#E6000000</color>
     <color name="widget_icon_shadow">#99000000</color>
     <color name="launcher_icon_bg">#1B4332</color>
+    <color name="event_sheet_bg">#FFFFFFFF</color>
+    <color name="event_text_primary">#FF14181D</color>
+    <color name="event_text_secondary">#FF5B6470</color>
+    <color name="event_handle">#33000000</color>
 </resources>

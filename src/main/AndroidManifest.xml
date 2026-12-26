@@ -74,5 +74,14 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="전체 앱" />
+
+        <activity
+            android:name=".ui.EventDetailActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|fontScale"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="일정 상세"
+            android:launchMode="singleTop"
+            android:theme="@style/EventDetailTheme" />
     </application>
 </manifest>

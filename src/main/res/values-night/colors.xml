@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="event_sheet_bg">#FF20242A</color>
+    <color name="event_text_primary">#FFFFFFFF</color>
+    <color name="event_text_secondary">#FFB8BEC7</color>
+    <color name="event_handle">#4DFFFFFF</color>
+</resources>

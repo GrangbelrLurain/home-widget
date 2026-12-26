@@ -29,13 +29,12 @@ import com.deletehorizon.homewidget.pure.AppShortcutLogic
 import com.deletehorizon.homewidget.pure.LayoutModel
 import com.deletehorizon.homewidget.pure.LayoutSpec
 import com.deletehorizon.homewidget.pure.Placement
+import com.deletehorizon.homewidget.pure.RefreshProgress
 import com.deletehorizon.homewidget.pure.ScheduleLogic
-import com.deletehorizon.homewidget.pure.ScheduleSource
 import com.deletehorizon.homewidget.pure.LayoutModel.ScheduleSpaceInput
 import com.deletehorizon.homewidget.pure.SizeEntry
 import com.deletehorizon.homewidget.pure.StateText
 import com.deletehorizon.homewidget.pure.TextAlignmentSetting
-import com.deletehorizon.homewidget.pure.UrlPolicy
 import com.deletehorizon.homewidget.pure.WidgetPrefs
 import com.deletehorizon.homewidget.pure.todayInKst
 import java.time.Instant
@@ -51,6 +50,8 @@ data class RenderModel(
     val calendarFailed: Boolean = false,
     /** True when READ_CALENDAR is not granted. */
     val calendarNoPermission: Boolean = false,
+    /** Start of an in-progress manual refresh; renders >=30s later ignore it. */
+    val refreshStartedAt: Instant? = null,
 ) {
     val hasCache: Boolean get() = dashboard != null
 }
@@ -70,6 +71,7 @@ object WidgetRenderer {
             now = now,
             calendarFailed = cache.calendarLoadStatus == CalendarLoadStatus.FAILURE,
             calendarNoPermission = cache.calendarLoadStatus == CalendarLoadStatus.NO_PERMISSION,
+            refreshStartedAt = cache.refreshStartedAt,
         )
     }
 
@@ -194,8 +196,11 @@ object WidgetRenderer {
                 )
             }
             if (dimPlace && parts.placeStart in 0 until text.length) {
+                // Brighter than the old 70% white so the place stays readable
+                // on bright backgrounds (shadow retained); the title/place
+                // distinction is carried by the bold next-item weight.
                 text.setSpan(
-                    ForegroundColorSpan(0xB3FFFFFF.toInt()), parts.placeStart, text.length,
+                    ForegroundColorSpan(0xE6FFFFFF.toInt()), parts.placeStart, text.length,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
             }
@@ -323,7 +328,7 @@ object WidgetRenderer {
             setText(R.id.text_clock, Format.dateHeader(model.now))
             rv.setOnClickPendingIntent(
                 R.id.text_clock,
-                WidgetIntents.activityOrNull(context, WidgetIntents.calendarIntent(context, model.now), codeBase + 1),
+                WidgetIntents.activityOrNull(context, WidgetIntents.addEventIntentOrNull(context, model.now), codeBase + 1),
             )
             if (bannerText.isNullOrBlank()) {
                 setVis(R.id.text_banner, View.GONE)
@@ -352,19 +357,30 @@ object WidgetRenderer {
             rv.setViewVisibility(R.id.row_weather, if (hideWeatherRow) View.GONE else View.VISIBLE)
             // The refresh button lives at the end of the weather row and
             // follows the row's visibility (explicit for reapply clarity).
+            // While a manual refresh runs, the progress indicator takes the
+            // icon's place and the button has no click (one run at a time);
+            // a start timestamp >=30s old is treated as finished.
+            val refreshing = RefreshProgress.isActive(model.refreshStartedAt, model.now)
             rv.setViewVisibility(
                 R.id.button_refresh,
-                if (hideWeatherRow) View.GONE else View.VISIBLE,
+                if (hideWeatherRow || refreshing) View.GONE else View.VISIBLE,
             )
+            rv.setViewVisibility(
+                R.id.progress_refresh,
+                if (hideWeatherRow || !refreshing) View.GONE else View.VISIBLE,
+            )
+            rv.setOnClickPendingIntent(R.id.button_refresh, null)
             if (!hideWeatherRow) {
-                rv.setOnClickPendingIntent(
-                    R.id.button_refresh,
-                    WidgetIntents.broadcastPending(
-                        context,
-                        WidgetIntents.refreshIntent(context, widgetId),
-                        codeBase + 4,
-                    ),
-                )
+                if (!refreshing) {
+                    rv.setOnClickPendingIntent(
+                        R.id.button_refresh,
+                        WidgetIntents.broadcastPending(
+                            context,
+                            WidgetIntents.refreshIntent(context, widgetId),
+                            codeBase + 4,
+                        ),
+                    )
+                }
                 if (weather != null) {
                     setText(R.id.text_weather_main, Format.weatherLine(weather, prefs.locationLabel))
                     if (weatherDetailVisible) {
@@ -469,20 +485,16 @@ object WidgetRenderer {
                             rv.setTextColor(timeId, 0xFFFFFFFF.toInt())
                             rv.setTextColor(titleId, 0xFFFFFFFF.toInt())
                         }
-                        val intent = when (a.item.source) {
-                            ScheduleSource.ITINERARY -> {
-                                val url = a.item.url
-                                if (UrlPolicy.isAllowedServerUrl(url, prefs.baseUrl) && url != null) {
-                                    WidgetIntents.serverUrlIntent(url)
-                                } else null
-                            }
-                            ScheduleSource.DEVICE -> a.item.deviceEventId?.let {
-                                WidgetIntents.calendarEventIntent(context, it)
-                            }
-                        }
+                        // Row tap opens the detail sheet (stable key only);
+                        // its data URI is per item so slots/widgets never
+                        // overwrite each other's PendingIntent.
                         rv.setOnClickPendingIntent(
                             containerId,
-                            WidgetIntents.activityOrNull(context, intent, codeBase + 10 + i),
+                            WidgetIntents.activityOrNull(
+                                context,
+                                WidgetIntents.eventDetailIntent(context, a.item),
+                                codeBase + 10 + i,
+                            ),
                         )
                     }
                     is ScheduleLogic.DisplayRow.Overflow -> {
@@ -493,7 +505,15 @@ object WidgetRenderer {
                         setText(titleId, "외 ${row.count}개")
                         setSize(titleId, 13.5f * scale)
                         rv.setTextColor(titleId, 0xB3FFFFFF.toInt())
-                        rv.setOnClickPendingIntent(containerId, null)
+                        // Overflow tap opens the full schedule list.
+                        rv.setOnClickPendingIntent(
+                            containerId,
+                            WidgetIntents.activityOrNull(
+                                context,
+                                WidgetIntents.scheduleListIntent(context),
+                                codeBase + 10 + i,
+                            ),
+                        )
                     }
                 }
             }
@@ -510,7 +530,7 @@ object WidgetRenderer {
                 )
                 rv.setOnClickPendingIntent(
                     R.id.text_schedule_empty,
-                    WidgetIntents.activityOrNull(context, WidgetIntents.settingsIntent(context), codeBase + 11),
+                    WidgetIntents.activityOrNull(context, WidgetIntents.settingsIntent(context), codeBase + 60),
                 )
             } else {
                 setVis(R.id.text_schedule_empty, View.GONE)

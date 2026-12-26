@@ -57,6 +57,10 @@ object ScheduleLogic {
     /** A timed itinerary item lasts 60 minutes, matching the server's iCal feed. */
     fun toUnified(item: ItineraryItem): UnifiedScheduleItem {
         val start = itineraryStartInstant(item)
+        val validLat = item.lat?.takeIf { it in -90.0..90.0 }
+        val validLng = item.lng?.takeIf { it in -180.0..180.0 }
+        val pairLat = if (validLat != null && validLng != null) validLat else null
+        val pairLng = if (validLat != null && validLng != null) validLng else null
         return UnifiedScheduleItem(
             source = ScheduleSource.ITINERARY,
             title = item.title,
@@ -72,6 +76,12 @@ object ScheduleLogic {
             deviceEventId = null,
             tripTitle = item.tripTitle,
             endDateInclusive = if (item.startTime == null) item.date else null,
+            itineraryId = item.id.takeIf { it.isNotBlank() },
+            address = item.address,
+            // Coordinates travel only as a valid pair.
+            lat = pairLat,
+            lng = pairLng,
+            mapUrl = item.mapUrl,
         )
     }
 
@@ -89,6 +99,39 @@ object ScheduleLogic {
         tripTitle = null,
         endDateInclusive = if (e.allDay) allDayInclusiveRange(e.start, e.end).second else null,
     )
+
+    /**
+     * Stable identity used by the detail sheet (never carries address/URL
+     * data): itinerary items by id, device events by eventId + start
+     * instant so recurring instances stay distinct.
+     */
+    fun stableKey(item: UnifiedScheduleItem): String = when (item.source) {
+        ScheduleSource.ITINERARY -> {
+            val id = item.itineraryId
+            if (!id.isNullOrBlank()) {
+                "itinerary:$id"
+            } else {
+                "itinerary:${item.date}T${item.startTime ?: ""}#${item.title}"
+            }
+        }
+        ScheduleSource.DEVICE -> {
+            val start = item.startInstant?.toEpochMilli()?.toString() ?: item.date.toString()
+            "device:${item.deviceEventId}@$start"
+        }
+    }
+
+    fun indexOfStableKey(items: List<UnifiedScheduleItem>, key: String?): Int {
+        if (key.isNullOrBlank()) return -1
+        return items.indexOfFirst { stableKey(it) == key }
+    }
+
+    /** Next index clamped to the list: at the last item it stays put. */
+    fun nextIndex(current: Int, size: Int): Int =
+        if (size <= 0) -1 else (current + 1).coerceIn(0, size - 1)
+
+    /** Previous index clamped to the list: at the first item it stays put. */
+    fun previousIndex(current: Int, size: Int): Int =
+        if (size <= 0) -1 else (current - 1).coerceIn(0, size - 1)
 
     private fun sameStart(device: DeviceEventRaw, itin: ItineraryItem): Boolean {
         val itinStart = itineraryStartInstant(itin)

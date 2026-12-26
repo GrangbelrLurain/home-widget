@@ -18,10 +18,13 @@ import com.deletehorizon.homewidget.R
 import com.deletehorizon.homewidget.data.AppIcons
 import com.deletehorizon.homewidget.data.SettingsStore
 import com.deletehorizon.homewidget.pure.WidgetPrefs
+import com.deletehorizon.homewidget.pure.ScheduleLogic
 import com.deletehorizon.homewidget.ui.AllAppsActivity
 import com.deletehorizon.homewidget.ui.AppListItem
+import com.deletehorizon.homewidget.ui.EventDetailActivity
 import com.deletehorizon.homewidget.ui.SettingsActivity
 import com.deletehorizon.homewidget.widget.RenderModel
+import com.deletehorizon.homewidget.widget.WidgetIntents
 import com.deletehorizon.homewidget.widget.WidgetRenderer
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -220,6 +223,126 @@ class WidgetScreenshotTest {
             bitmap.recycle()
             println("screenshot saved: ${file.absolutePath}")
         }
+    }
+
+    /**
+     * Detail-sheet screenshots (coordinates with routes, name-only search,
+     * phone-calendar search), the full schedule list, and the widget while
+     * a manual refresh is running. Fictional data only.
+     */
+    @Test
+    fun renderEventDetailListAndRefreshingScreenshots() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val outDir = screenshotsDir()
+        outDir.mkdirs()
+        val (regular, bold) = screenshotFonts()
+
+        val coords = ItineraryItem(
+            "s1", "tt", "겨울 여행", "호텔 체크인", WidgetFixtures.TODAY,
+            LocalTime.of(15, 0), "서울 호텔",
+            "https://home-lab.example.com/trips/tt/itinerary/s1",
+            address = "서울시 가상의로 12", lat = 37.5665, lng = 126.9780, mapUrl = null,
+        )
+        val nameOnly = ItineraryItem(
+            "s2", "tt", "겨울 여행", "박물관 관람", WidgetFixtures.TODAY.plusDays(1),
+            LocalTime.of(11, 0), "국립박물관",
+            "https://home-lab.example.com/trips/tt/itinerary/s2",
+        )
+        val device = DeviceEventRaw(
+            501, "팀 회의",
+            WidgetFixtures.TODAY.atTime(13, 0).atZone(com.deletehorizon.homewidget.pure.KST).toInstant(),
+            WidgetFixtures.TODAY.atTime(14, 0).atZone(com.deletehorizon.homewidget.pure.KST).toInstant(),
+            false, 7, null, 1, 1, "회의실",
+        )
+        val annotated = ScheduleLogic.annotate(
+            ScheduleLogic.merge(listOf(coords, nameOnly), listOf(device), today = WidgetFixtures.TODAY),
+            WidgetFixtures.NOW,
+        )
+        // Order: 팀 회의 (13:00), 호텔 체크인 (15:00), 박물관 관람 (tomorrow).
+        renderDetailScreenshot("event_detail_phone.png", annotated[0].item, annotated, regular, bold)
+        renderDetailScreenshot("event_detail_coords.png", annotated[1].item, annotated, regular, bold)
+        renderDetailScreenshot("event_detail_name_only.png", annotated[2].item, annotated, regular, bold)
+
+        // Schedule list mode over the multi-day trip fixture.
+        val tripAnnotated = WidgetRenderer.mergedAnnotated(WidgetFixtures.tripModel(marginDp = 20))
+        val listController = Robolectric.buildActivity(
+            EventDetailActivity::class.java,
+            WidgetIntents.scheduleListIntent(context),
+        ).create().start().resume()
+        val listActivity = listController.get()
+        listActivity.showLoaded(tripAnnotated, "https://home-lab.example.com", WidgetFixtures.NOW)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        if (regular != null) applyFont(listActivity.window.decorView, regular, bold)
+        val listDecor = listActivity.window.decorView
+        listDecor.measure(
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
+        )
+        listDecor.layout(0, 0, 720, 1280)
+        listActivity.updateSheetHeight()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        drawActivityToPng(
+            listActivity.window.decorView, 720, 1280, Bg.BUSY,
+            File(outDir, "schedule_list.png"),
+        )
+        listController.pause().stop().destroy()
+
+        // Widget while a manual refresh is running (progress in the icon place).
+        val refreshingModel = WidgetFixtures.model(marginDp = 20).copy(
+            refreshStartedAt = WidgetFixtures.NOW,
+        )
+        val entry = LayoutModel.entryForSize(360.0, 700.0)
+        val spec = LayoutModel.specForSize(entry.widthDp, entry.heightDp)
+        val rv = WidgetRenderer.buildRemoteViews(context, spec, refreshingModel, widgetId = 9)
+        val view = rv.apply(context, FrameLayout(context))
+        if (regular != null) applyFont(view, regular, bold)
+        val wPx = 720
+        val hPx = 1400
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, wPx, hPx)
+        val bitmap = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawBackground(canvas, wPx, hPx, Bg.BUSY)
+        view.draw(canvas)
+        FileOutputStream(File(outDir, "widget_cover-360x700_refreshing_busy.png")).use { out ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+        }
+        bitmap.recycle()
+        println("screenshot saved: widget_cover-360x700_refreshing_busy.png")
+    }
+
+    private fun renderDetailScreenshot(
+        fileName: String,
+        target: com.deletehorizon.homewidget.pure.UnifiedScheduleItem,
+        annotated: List<ScheduleLogic.Annotated>,
+        regular: Typeface?,
+        bold: Typeface?,
+    ) {
+        val outDir = screenshotsDir()
+        val intent = WidgetIntents.eventDetailIntent(context, target)
+        val controller = Robolectric.buildActivity(EventDetailActivity::class.java, intent)
+            .create().start().resume()
+        val activity = controller.get()
+        activity.showLoaded(annotated, "https://home-lab.example.com", WidgetFixtures.NOW)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val decor = activity.window.decorView
+        if (regular != null) applyFont(decor, regular, bold)
+        decor.measure(
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
+        )
+        decor.layout(0, 0, 720, 1280)
+        activity.updateSheetHeight()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        drawActivityToPng(decor, 720, 1280, Bg.BUSY, File(outDir, fileName))
+        controller.pause().stop().destroy()
     }
 
     private fun scenarioModel(scenario: Scenario): RenderModel {

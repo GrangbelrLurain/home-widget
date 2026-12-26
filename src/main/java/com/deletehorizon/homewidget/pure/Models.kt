@@ -29,6 +29,13 @@ data class ItineraryItem(
     val startTime: LocalTime? = null,
     val placeName: String? = null,
     val url: String = "",
+    /** Street address from newer servers; null on old servers. */
+    val address: String? = null,
+    /** Coordinates are kept only as a valid pair (see DashboardParser). */
+    val lat: Double? = null,
+    val lng: Double? = null,
+    /** Saved map link (Naver/Google) from newer servers; null on old servers. */
+    val mapUrl: String? = null,
 )
 
 data class Dashboard(
@@ -73,6 +80,12 @@ data class UnifiedScheduleItem(
     val tripTitle: String? = null,
     /** Last covered calendar date for all-day/untimed items (inclusive). */
     val endDateInclusive: LocalDate? = null,
+    /** Stable itinerary item id (detail-sheet key); null for device events. */
+    val itineraryId: String? = null,
+    val address: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val mapUrl: String? = null,
 )
 
 enum class Placement { CENTER_EMPTY, TOP, BOTTOM }

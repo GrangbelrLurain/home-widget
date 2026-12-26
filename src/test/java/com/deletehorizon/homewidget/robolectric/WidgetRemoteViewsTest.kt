@@ -862,7 +862,7 @@ class WidgetRemoteViewsTest {
         assertTrue(
             "next spans=${spanSummary(nextTitle.text)}",
             spanSummary(nextTitle.text).contains(
-                "fg:${0xB3FFFFFF.toInt()}:$placeStart:${nextTitle.text.length}",
+                "fg:${0xE6FFFFFF.toInt()}:$placeStart:${nextTitle.text.length}",
             ),
         )
         assertTrue("next bold spans=${spanSummary(nextTitle.text)}", hasBoldSpan(nextTitle.text))
@@ -1061,11 +1061,15 @@ class WidgetRemoteViewsTest {
             }.getOrNull()
         }
         val datas = intents.mapNotNull { it.data?.toString() }
-        assertTrue("calendar time intent missing: $datas", datas.any { it.startsWith("content://com.android.calendar/time/") })
-        assertTrue("trip intent missing: $datas", datas.any { it == "https://home-lab.example.com/trips/t1/itinerary/it1" })
+        // 1.6.0: schedule rows open the detail sheet by stable key (no direct
+        // trip/calendar-event links), and the date line's insert intent has
+        // no handler registered in this sandbox, so no calendar intent at all.
+        assertTrue("detail intent missing: $datas", datas.any { it.startsWith("homewidget://event-detail/") })
+        assertTrue("direct trip intent must be gone: $datas", datas.none { it == "https://home-lab.example.com/trips/t1/itinerary/it1" })
         assertTrue("open-meteo attribution intent missing: $datas", datas.any { it == "https://open-meteo.com/" })
-        assertTrue("device event intent missing: $datas", datas.any { it.startsWith("content://com.android.calendar/events/101") })
+        assertTrue("direct device event intent must be gone: $datas", datas.none { it.startsWith("content://com.android.calendar/events/101") })
         val components = intents.mapNotNull { it.component?.className }
+        assertTrue("detail activity intent missing: $components", components.any { it.endsWith("EventDetailActivity") })
         assertTrue("all-apps intent missing: $components", components.any { it.endsWith("AllAppsActivity") })
     }
 
