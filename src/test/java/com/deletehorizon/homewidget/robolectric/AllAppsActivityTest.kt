@@ -19,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -187,25 +188,41 @@ class AllAppsActivityTest {
         assertTrue(adapter.isEnabled(4))
         assertFalse(adapter.areAllItemsEnabled())
 
-        // Favorite row carries a visible star and says so to screen readers.
+        // Favorite row carries a visible star; the row as a whole is the
+        // single accessibility label, and every child is excluded from
+        // accessibility so a screen reader reads the app exactly once.
         val list = activity.findViewById<ListView>(R.id.list_all_apps)
         val favoriteRow = adapter.getView(1, null, list) as LinearLayout
+        assertEquals("즐겨찾기 · Charlie", favoriteRow.contentDescription)
+        assertEquals(
+            View.IMPORTANT_FOR_ACCESSIBILITY_YES,
+            favoriteRow.importantForAccessibility,
+        )
         val star = favoriteRow.getChildAt(1) as ImageView
         assertEquals(View.VISIBLE, star.visibility)
         assertNotNull(star.drawable)
-        assertEquals("즐겨찾기", star.contentDescription)
+        assertNull(star.contentDescription)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, star.importantForAccessibility)
+        val favoriteIcon = favoriteRow.getChildAt(0) as ImageView
+        assertNull(favoriteIcon.contentDescription)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, favoriteIcon.importantForAccessibility)
         val favoriteLabel = favoriteRow.getChildAt(2) as TextView
         assertEquals("Charlie", favoriteLabel.text.toString())
-        assertTrue(
-            "favorite must be announced: ${favoriteLabel.contentDescription}",
-            favoriteLabel.contentDescription.toString().contains("즐겨찾기"),
-        )
+        assertNull(favoriteLabel.contentDescription)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, favoriteLabel.importantForAccessibility)
 
-        // Plain row has no star at all and no favorite announcement.
+        // Plain row has no star, and its name is likewise read once, from
+        // the row itself, with no favorite announcement.
         val plainRow = adapter.getView(4, null, list) as LinearLayout
         assertEquals(2, plainRow.childCount)
+        assertEquals("Alpha", plainRow.contentDescription)
         assertEquals("Alpha", labelText(plainRow, favorite = false))
-        assertFalse(plainRow.getChildAt(1).contentDescription.toString().contains("즐겨찾기"))
+        assertNull(plainRow.getChildAt(0).contentDescription)
+        assertNull(plainRow.getChildAt(1).contentDescription)
+        assertEquals(
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO,
+            plainRow.getChildAt(1).importantForAccessibility,
+        )
     }
 
     @Test
@@ -276,10 +293,15 @@ class AllAppsActivityTest {
             rowLabels(adapter),
         )
 
-        // Headings: disabled in the adapter and inert as views.
+        // Headings: disabled in the adapter and inert as views. In
+        // particular isClickable stays false (setOnClickListener(null)
+        // alone would flip it back to true), and TalkBack treats the
+        // heading as a heading, not as a tappable row.
         val heading = adapter.getView(0, null, list)
         assertFalse(adapter.isEnabled(0))
         assertFalse(heading.hasOnClickListeners())
+        assertFalse(heading.isClickable)
+        assertTrue((heading as TextView).isAccessibilityHeading)
         assertFalse(heading.performClick())
         assertFalse(activity.isFinishing)
 
@@ -312,10 +334,12 @@ class AllAppsActivityTest {
         assertTrue(appFromHeading is LinearLayout)
         assertEquals("Bravo", labelText(appFromHeading, favorite = false))
 
-        // Same-type recycling rebinds in place without stale text.
+        // Same-type recycling rebinds in place without stale text or a
+        // stale accessibility label from the previous row.
         val rebound = adapter.getView(4, plainRow, list) as LinearLayout
         assertSame(plainRow, rebound)
         assertEquals("Charlie", labelText(rebound, favorite = false))
+        assertEquals("Charlie", rebound.contentDescription)
     }
 
     @Test
@@ -346,15 +370,17 @@ class AllAppsActivityTest {
             rowLabels(adapter),
         )
 
-        // Picked favorites keep the " · 선택됨" suffix (and announce it);
-        // plain rows have neither suffix nor favorite announcement.
+        // Picked favorites keep the " · 선택됨" suffix in the text and in
+        // the row's single accessibility label; plain rows have neither
+        // suffix nor favorite announcement.
         val favoriteRow = adapter.getView(1, null, list) as LinearLayout
         assertEquals("Charlie · 선택됨", labelText(favoriteRow, favorite = true))
-        val favoriteLabel = favoriteRow.getChildAt(2) as TextView
-        assertTrue(favoriteLabel.contentDescription.toString().contains("즐겨찾기"))
-        assertTrue(favoriteLabel.contentDescription.toString().contains("선택됨"))
+        assertEquals("즐겨찾기 · Charlie · 선택됨", favoriteRow.contentDescription)
+        assertNull((favoriteRow.getChildAt(2) as TextView).contentDescription)
+        assertNull(favoriteRow.getChildAt(1).contentDescription)
         val plainRow = adapter.getView(4, null, list) as LinearLayout
         assertEquals("Alpha", labelText(plainRow, favorite = false))
+        assertEquals("Alpha", plainRow.contentDescription)
 
         // The heading above the favorites does nothing when tapped...
         assertFalse(adapter.getView(0, null, list).performClick())
@@ -367,5 +393,46 @@ class AllAppsActivityTest {
         assertEquals(flat(3), result.getStringExtra(AllAppsActivity.EXTRA_RESULT_COMPONENT))
         assertEquals("Charlie", result.getStringExtra(AllAppsActivity.EXTRA_RESULT_LABEL))
         assertEquals(null, shadowOf(picker).nextStartedActivity)
+    }
+
+    @Test
+    fun returningWithChangedSavedFavoritesRefreshesOrderButKeepsSearchText() {
+        saveFavorites(listOf(flat(3)))
+        val controller = Robolectric.buildActivity(AllAppsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        activity.showApps(unsortedItems())
+        val adapter = adapterOf(activity)
+        val search = activity.findViewById<EditText>(R.id.input_app_search)
+
+        // "l" matches Alpha, Charlie and Delta (not Bravo).
+        search.setText("l")
+        assertEquals(
+            listOf("제목:즐겨찾기", "Charlie(즐겨찾기)", "제목:전체 앱", "Alpha", "Delta"),
+            rowLabels(adapter),
+        )
+
+        // Favorites saved elsewhere while this screen was away: returning
+        // re-reads them, in the new saved order, under the same query.
+        saveFavorites(listOf(flat(1), flat(2)))
+        controller.pause().resume()
+        assertEquals("l", search.text.toString())
+        assertEquals(
+            listOf(
+                "제목:즐겨찾기",
+                "Delta(즐겨찾기)",
+                "Alpha(즐겨찾기)",
+                "제목:전체 앱",
+                "Charlie",
+            ),
+            rowLabels(adapter),
+        )
+
+        // And when every saved favorite is gone, the headings disappear
+        // entirely while the query still applies.
+        saveFavorites(listOf("com.example.gone/com.example.gone.Main"))
+        controller.pause().resume()
+        assertEquals(listOf("Alpha", "Charlie", "Delta"), rowLabels(adapter))
+        controller.pause().stop().destroy()
     }
 }

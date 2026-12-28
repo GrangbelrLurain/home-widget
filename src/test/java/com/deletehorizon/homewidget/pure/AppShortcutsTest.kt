@@ -180,4 +180,45 @@ class AppShortcutsTest {
         assertEquals(listOf("네이버 지도"), favoritesOnly.favorites.map { it.label })
         assertTrue(favoritesOnly.others.isEmpty())
     }
+
+    @Test
+    fun sameLabelAppsStaySeparateByComponent() {
+        val list = listOf(
+            choice(1, "같은 이름"),
+            choice(2, "같은 이름"),
+            choice(3, "다른 이름"),
+        )
+        // The second same-named app is the favorite; both must still show,
+        // exactly once each, keyed by component rather than label.
+        val sections = AppShortcutLogic.sectionedByFavorites(
+            list,
+            listOf(choice(2).component),
+        )
+        assertEquals(listOf(choice(2, "같은 이름")), sections.favorites)
+        assertEquals(listOf(choice(1, "같은 이름"), choice(3, "다른 이름")), sections.others)
+        assertEquals(3, sections.ordered.distinctBy { it.component }.size)
+    }
+
+    @Test
+    fun duplicateComponentsInInputCollapseToFirstOccurrence() {
+        val list = listOf(
+            choice(1, "첫 이름"),
+            choice(1, "둘째 이름"),
+            choice(2, "다른 앱"),
+            choice(2, "다른 앱"),
+        )
+        // A duplicated favorite shows once, with the first label seen.
+        val sections = AppShortcutLogic.sectionedByFavorites(
+            list,
+            listOf(choice(1).component),
+        )
+        assertEquals(listOf(choice(1, "첫 이름")), sections.favorites)
+        assertEquals(listOf(choice(2, "다른 앱")), sections.others)
+        assertEquals(2, sections.ordered.size)
+        // Without favorites the duplicates collapse the same way.
+        assertEquals(
+            listOf(choice(2, "다른 앱"), choice(1, "첫 이름")),
+            AppShortcutLogic.favoritesFirst(list, emptyList()),
+        )
+    }
 }

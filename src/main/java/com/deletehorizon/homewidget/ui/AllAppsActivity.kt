@@ -290,9 +290,11 @@ class AllAppsActivity : AppCompatActivity() {
                 text = title
                 contentDescription = title
                 setPadding(padH, padTop, padH, padBottom)
+                // setOnClickListener(null) re-enables clickable on Android,
+                // so clear the listener first and force it off afterwards.
+                setOnClickListener(null)
                 isClickable = false
                 isFocusable = false
-                setOnClickListener(null)
                 isAccessibilityHeading = true
             }
             return heading
@@ -326,7 +328,12 @@ class AllAppsActivity : AppCompatActivity() {
                     }, 0)
                     if (row.favorite) {
                         addView(ImageView(context).apply {
-                            contentDescription = SECTION_FAVORITES
+                            // Decorative only: the row itself carries the
+                            // "즐겨찾기" announcement (see the rebind below),
+                            // and the star drawable is loaded once here --
+                            // recycled rows keep it without reloading.
+                            contentDescription = null
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                             setImageDrawable(
                                 ContextCompat.getDrawable(context, R.drawable.ic_star_favorite),
                             )
@@ -355,31 +362,37 @@ class AllAppsActivity : AppCompatActivity() {
             layout.isClickable = true
             layout.isFocusable = false
             layout.isAccessibilityHeading = false
+            val selected = pickerMode &&
+                item.component.flattenToString() in selectedComponents
+            // The whole row carries the one and only accessibility label
+            // ("즐겨찾기 · <label> · 선택됨", each part only when it applies),
+            // so a screen reader reads each app exactly once. The icon,
+            // star and text stay excluded from accessibility on every bind.
+            layout.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            layout.contentDescription = buildList {
+                if (row.favorite) add(SECTION_FAVORITES)
+                add(item.label)
+                if (selected) add("선택됨")
+            }.joinToString(" · ")
             (layout.getChildAt(0) as? ImageView)?.apply {
-                contentDescription = item.label
+                contentDescription = null
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 setImageBitmap(item.icon)
             }
             if (row.favorite) {
                 (layout.getChildAt(1) as? ImageView)?.apply {
+                    // The star drawable itself is set once at creation;
+                    // recycled favorite rows only need visibility reset.
                     visibility = View.VISIBLE
-                    contentDescription = SECTION_FAVORITES
-                    setImageDrawable(
-                        ContextCompat.getDrawable(context, R.drawable.ic_star_favorite),
-                    )
+                    contentDescription = null
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
             }
-            val selected = pickerMode &&
-                item.component.flattenToString() in selectedComponents
             val suffix = if (selected) " · 선택됨" else ""
             (layout.getChildAt(if (row.favorite) 2 else 1) as? TextView)?.apply {
                 text = item.label + suffix
-                // Screen readers get the favorite (and picked) state in
-                // words, not from the star picture alone.
-                contentDescription = buildList {
-                    if (row.favorite) add(SECTION_FAVORITES)
-                    add(item.label)
-                    if (selected) add("선택됨")
-                }.joinToString(" · ")
+                contentDescription = null
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 isAccessibilityHeading = false
             }
             return layout
