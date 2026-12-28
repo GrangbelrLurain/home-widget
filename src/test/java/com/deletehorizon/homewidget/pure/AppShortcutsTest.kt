@@ -92,4 +92,92 @@ class AppShortcutsTest {
         )
         assertTrue(AppShortcutLogic.filterByQuery(list, "없는앱").isEmpty())
     }
+
+    @Test
+    fun favoritesFirstKeepsSavedOrderThenSortsRestWithoutDuplicates() {
+        val list = listOf(
+            choice(1, "delta"),
+            choice(2, "Alpha"),
+            choice(3, "charlie"),
+            choice(4, "Bravo"),
+            choice(5, "echo"),
+        )
+        // Saved order is charlie, then Alpha; a missing favorite and a
+        // repeated favorite entry must not appear anywhere.
+        val favorites = listOf(
+            choice(3).component,
+            "com.example.gone/.MainActivity",
+            choice(2).component,
+            choice(3).component,
+        )
+        val sections = AppShortcutLogic.sectionedByFavorites(list, favorites)
+        assertEquals(listOf("charlie", "Alpha"), sections.favorites.map { it.label })
+        // The rest is name-sorted and the favorites are not repeated below.
+        assertEquals(listOf("Bravo", "delta", "echo"), sections.others.map { it.label })
+        assertEquals(
+            listOf("charlie", "Alpha", "Bravo", "delta", "echo"),
+            AppShortcutLogic.favoritesFirst(list, favorites).map { it.label },
+        )
+        assertEquals(5, AppShortcutLogic.favoritesFirst(list, favorites).distinctBy { it.component }.size)
+    }
+
+    @Test
+    fun favoritesFirstWithNoSavedFavoritesIsPlainLabelOrder() {
+        val list = listOf(choice(1, "delta"), choice(2, "Alpha"), choice(3, "charlie"))
+        val sections = AppShortcutLogic.sectionedByFavorites(list, emptyList())
+        assertTrue(sections.favorites.isEmpty())
+        assertEquals(listOf("Alpha", "charlie", "delta"), sections.others.map { it.label })
+        assertEquals(
+            AppShortcutLogic.sortedByLabel(list),
+            AppShortcutLogic.favoritesFirst(list, emptyList()),
+        )
+        // Favorites that are all gone (deleted apps) behave like none saved.
+        val gone = AppShortcutLogic.sectionedByFavorites(
+            list,
+            listOf("com.example.gone/.MainActivity"),
+        )
+        assertTrue(gone.favorites.isEmpty())
+        assertEquals(sections.others, gone.others)
+    }
+
+    @Test
+    fun searchKeepsFavoritesFirstAndReportsEmptySections() {
+        val list = listOf(
+            choice(1, "카카오톡"),
+            choice(2, "카카오 지도"),
+            choice(3, "네이버 지도"),
+            choice(4, "Clock"),
+        )
+        val favorites = listOf(choice(3).component, choice(1).component)
+
+        // Blank query: favorites in saved order, then the rest by label.
+        val all = AppShortcutLogic.sectionedByFavorites(list, favorites)
+        assertEquals(listOf("네이버 지도", "카카오톡"), all.favorites.map { it.label })
+        assertEquals(listOf("Clock", "카카오 지도"), all.others.map { it.label })
+
+        // Search matching both sections: favorite still first.
+        val both = AppShortcutLogic.sectionedByFavorites(
+            AppShortcutLogic.filterByQuery(list, "카카오"),
+            favorites,
+        )
+        assertEquals(listOf("카카오톡"), both.favorites.map { it.label })
+        assertEquals(listOf("카카오 지도"), both.others.map { it.label })
+
+        // Search matching only a plain app: the favorite section is empty,
+        // so its heading must be hidden by the caller.
+        val othersOnly = AppShortcutLogic.sectionedByFavorites(
+            AppShortcutLogic.filterByQuery(list, "Clock"),
+            favorites,
+        )
+        assertTrue(othersOnly.favorites.isEmpty())
+        assertEquals(listOf("Clock"), othersOnly.others.map { it.label })
+
+        // Search matching only a favorite: the plain section is empty.
+        val favoritesOnly = AppShortcutLogic.sectionedByFavorites(
+            AppShortcutLogic.filterByQuery(list, "네이버"),
+            favorites,
+        )
+        assertEquals(listOf("네이버 지도"), favoritesOnly.favorites.map { it.label })
+        assertTrue(favoritesOnly.others.isEmpty())
+    }
 }

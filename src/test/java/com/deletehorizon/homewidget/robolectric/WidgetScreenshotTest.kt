@@ -633,6 +633,9 @@ class WidgetScreenshotTest {
         }
         val outDir = screenshotsDir().apply { mkdirs() }
         val (regular, bold) = screenshotFonts()
+        // No saved favorites: this screenshot shows the plain name-sorted
+        // list (the favorites-first grouping is covered by unit tests).
+        SettingsStore(context).save(WidgetPrefs())
         val controller = Robolectric.buildActivity(AllAppsActivity::class.java)
             .create().start().resume()
         val activity = controller.get()
