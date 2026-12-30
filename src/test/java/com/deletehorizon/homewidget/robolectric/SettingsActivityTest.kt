@@ -44,6 +44,35 @@ class SettingsActivityTest {
     private fun launch(): SettingsActivity =
         Robolectric.buildActivity(SettingsActivity::class.java).create().start().resume().get()
 
+    private fun shortcutRowLabels(activity: SettingsActivity): List<String> {
+        val list = activity.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
+        return (0 until list.childCount).map { row ->
+            (list.getChildAt(row) as android.view.ViewGroup)
+                .getChildAt(1).let { (it as TextView).text.toString() }
+        }
+    }
+
+    /** Opens the picker from settings and delivers an OK result with [components]/[labels]. */
+    private fun deliverPickerResult(
+        activity: SettingsActivity,
+        components: List<String>,
+        labels: List<String>,
+    ) {
+        activity.findViewById<android.widget.Button>(R.id.button_app_add).performClick()
+        val started = shadowOf(activity).nextStartedActivityForResult
+        val data = android.content.Intent().apply {
+            putStringArrayListExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_COMPONENTS,
+                ArrayList(components),
+            )
+            putStringArrayListExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_LABELS,
+                ArrayList(labels),
+            )
+        }
+        shadowOf(activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, data)
+    }
+
     @Test
     fun freshSettingsShowEmptyBaseUrlWithExampleHint() {
         val activity = launch()
@@ -210,6 +239,163 @@ class SettingsActivityTest {
         // And nothing was saved to the store along the way.
         assertEquals(
             WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            SettingsStore(context).load().appShortcutComponents,
+        )
+    }
+
+    @Test
+    fun pickerResultWithDuplicateComponentsIsDeduplicatedKeepingFirst() {
+        val activity = launch()
+        deliverPickerResult(
+            activity,
+            listOf(
+                WidgetFixtures.FAKE_SHORTCUTS[0],
+                WidgetFixtures.FAKE_SHORTCUTS[0],
+                WidgetFixtures.FAKE_SHORTCUTS[1],
+            ),
+            listOf("가짜 지도", "중복 이름", "가짜 메일"),
+        )
+        assertEquals(listOf("가짜 지도", "가짜 메일"), shortcutRowLabels(activity))
+    }
+
+    @Test
+    fun externalChangesMergeOnResumeKeepingUnsavedScreenEdits() {
+        WidgetFixtures.seedFakeIcons(40)
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(
+                appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            ),
+        )
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        assertEquals(listOf("가짜 지도", "가짜 메일"), shortcutRowLabels(activity))
+        // Unsaved screen edit: a third app picked in the picker.
+        deliverPickerResult(
+            activity,
+            WidgetFixtures.FAKE_SHORTCUTS.take(3),
+            WidgetFixtures.FAKE_LABELS.take(3),
+        )
+        assertEquals(
+            listOf("가짜 지도", "가짜 메일", "가짜 시계"),
+            shortcutRowLabels(activity),
+        )
+        // Outside (all-apps long-press): 메일 removed, 사진 added.
+        SettingsStore(context).saveAppShortcutComponents(
+            listOf(WidgetFixtures.FAKE_SHORTCUTS[0], WidgetFixtures.FAKE_SHORTCUTS[5]),
+        )
+        controller.pause().resume()
+        // External removal drops out, external addition appends, the
+        // unsaved screen addition stays.
+        assertEquals(
+            listOf("가짜 지도", "가짜 시계", "가짜 사진"),
+            shortcutRowLabels(activity),
+        )
+        // Resuming alone does not save anything.
+        assertEquals(
+            listOf(WidgetFixtures.FAKE_SHORTCUTS[0], WidgetFixtures.FAKE_SHORTCUTS[5]),
+            SettingsStore(context).load().appShortcutComponents,
+        )
+        // Saving from settings now persists the merged list.
+        activity.findViewById<EditText>(R.id.input_base_url).setText("")
+        activity.findViewById<android.widget.Button>(R.id.button_save).performClick()
+        assertEquals(
+            listOf(
+                WidgetFixtures.FAKE_SHORTCUTS[0],
+                WidgetFixtures.FAKE_SHORTCUTS[2],
+                WidgetFixtures.FAKE_SHORTCUTS[5],
+            ),
+            SettingsStore(context).load().appShortcutComponents,
+        )
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun externalChangesAdoptStoredOrderWhenScreenUntouched() {
+        WidgetFixtures.seedFakeIcons(40)
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(
+                appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            ),
+        )
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        // Stored reordered outside: the untouched screen adopts it.
+        SettingsStore(context).saveAppShortcutComponents(
+            listOf(WidgetFixtures.FAKE_SHORTCUTS[1], WidgetFixtures.FAKE_SHORTCUTS[0]),
+        )
+        controller.pause().resume()
+        assertEquals(listOf("가짜 메일", "가짜 지도"), shortcutRowLabels(activity))
+        // And a later external removal is adopted the same way.
+        SettingsStore(context).saveAppShortcutComponents(
+            listOf(WidgetFixtures.FAKE_SHORTCUTS[1]),
+        )
+        controller.pause().resume()
+        assertEquals(listOf("가짜 메일"), shortcutRowLabels(activity))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun externalChangesMergeAcrossRecreationWithPreservedBaseline() {
+        WidgetFixtures.seedFakeIcons(40)
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(
+                appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            ),
+        )
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        deliverPickerResult(
+            controller.get(),
+            WidgetFixtures.FAKE_SHORTCUTS.take(3),
+            WidgetFixtures.FAKE_LABELS.take(3),
+        )
+        // Outside while the screen is away: 메일 out, 사진 in.
+        SettingsStore(context).saveAppShortcutComponents(
+            listOf(WidgetFixtures.FAKE_SHORTCUTS[0], WidgetFixtures.FAKE_SHORTCUTS[5]),
+        )
+        controller.recreate()
+        assertEquals(
+            listOf("가짜 지도", "가짜 시계", "가짜 사진"),
+            shortcutRowLabels(controller.get()),
+        )
+        // The baseline advanced at recreation, so a further external
+        // removal of 사진 now drops it (a stale baseline would keep it).
+        SettingsStore(context).saveAppShortcutComponents(
+            listOf(WidgetFixtures.FAKE_SHORTCUTS[0]),
+        )
+        controller.pause().resume()
+        assertEquals(
+            listOf("가짜 지도", "가짜 시계"),
+            shortcutRowLabels(controller.get()),
+        )
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun saveMergesExternalChangesMadeWhileScreenWasResumed() {
+        WidgetFixtures.seedFakeIcons(40)
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(
+                appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            ),
+        )
+        val activity = launch()
+        deliverPickerResult(
+            activity,
+            WidgetFixtures.FAKE_SHORTCUTS.take(3),
+            WidgetFixtures.FAKE_LABELS.take(3),
+        )
+        // Outside change after the last resume: 사진 appended in store.
+        SettingsStore(context).saveAppShortcutComponents(
+            WidgetFixtures.FAKE_SHORTCUTS.take(2) + WidgetFixtures.FAKE_SHORTCUTS[5],
+        )
+        activity.findViewById<EditText>(R.id.input_base_url).setText("")
+        activity.findViewById<android.widget.Button>(R.id.button_save).performClick()
+        // The save must not revert the outside addition.
+        assertEquals(
+            WidgetFixtures.FAKE_SHORTCUTS.take(3) + WidgetFixtures.FAKE_SHORTCUTS[5],
             SettingsStore(context).load().appShortcutComponents,
         )
     }

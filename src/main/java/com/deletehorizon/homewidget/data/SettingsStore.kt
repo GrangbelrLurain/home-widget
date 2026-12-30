@@ -67,10 +67,6 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
-    /** Alias of [saveAppShortcutComponents]. */
-    fun setAppShortcutComponents(components: List<String>) =
-        saveAppShortcutComponents(components)
-
     /**
      * Phones that saved settings before the margin default grew keep 12dp;
      * migrate that exact old default to 20dp exactly once. Any value the user

@@ -221,8 +221,8 @@ class AllAppsActivity : AppCompatActivity() {
         labels: List<String>,
     ): MutableList<AppChoice> {
         val seen = mutableSetOf<String>()
-        return components.mapNotNull { flat ->
-            if (seen.add(flat)) AppChoice(flat, labels.getOrNull(seen.size - 1) ?: "") else null
+        return components.mapIndexedNotNull { index, flat ->
+            if (seen.add(flat)) AppChoice(flat, labels.getOrNull(index) ?: "") else null
         }.toMutableList()
     }
 
@@ -252,13 +252,6 @@ class AllAppsActivity : AppCompatActivity() {
         val result = Intent()
             .putStringArrayListExtra(EXTRA_RESULT_COMPONENTS, ArrayList(components))
             .putStringArrayListExtra(EXTRA_RESULT_LABELS, ArrayList(labels))
-            .putStringArrayListExtra(EXTRA_SELECTED_COMPONENTS, ArrayList(components))
-            .putStringArrayListExtra(EXTRA_SELECTED_LABELS, ArrayList(labels))
-        if (components.isNotEmpty()) {
-            // Kept for callers that still read the old single-pick result.
-            result.putExtra(EXTRA_RESULT_COMPONENT, components.first())
-            result.putExtra(EXTRA_RESULT_LABEL, labels.first())
-        }
         setResult(RESULT_OK, result)
         finish()
     }
@@ -349,6 +342,7 @@ class AllAppsActivity : AppCompatActivity() {
             syncingCheckBox = true
             isChecked = selected
             syncingCheckBox = false
+            jumpDrawablesToCurrentState()
         }
         rowView.contentDescription = buildList {
             if (rowView.tag == VIEW_TYPE_FAVORITE) add(SECTION_FAVORITES)
@@ -552,9 +546,13 @@ class AllAppsActivity : AppCompatActivity() {
                         }, 1)
                     }
                     addView(TextView(context).apply {
+                        // Zero width with weight 1: a MATCH_PARENT label
+                        // would measure the following picker checkbox at
+                        // width 0, hiding it entirely.
                         layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            0,
                             ViewGroup.LayoutParams.WRAP_CONTENT,
+                            1f,
                         ).apply {
                             marginStart = ((if (row.favorite) 8 else 12) * density).toInt()
                         }
@@ -615,6 +613,9 @@ class AllAppsActivity : AppCompatActivity() {
                     syncingCheckBox = true
                     isChecked = selected
                     syncingCheckBox = false
+                    // Recycled rows must not animate (or briefly show)
+                    // the previous row's check state.
+                    jumpDrawablesToCurrentState()
                     // A direct toggle of the checkbox itself (e.g. an
                     // accessibility-dispatched click) goes through the
                     // same row toggle; programmatic changes above are
@@ -690,12 +691,8 @@ class AllAppsActivity : AppCompatActivity() {
         const val EXTRA_PICKER_MODE = "picker_mode"
         const val EXTRA_SELECTED_COMPONENTS = "selected_components"
         const val EXTRA_SELECTED_LABELS = "selected_labels"
-        const val EXTRA_RESULT_COMPONENT = "result_component"
-        const val EXTRA_RESULT_LABEL = "result_label"
         const val EXTRA_RESULT_COMPONENTS = "result_components"
         const val EXTRA_RESULT_LABELS = "result_labels"
-        const val EXTRA_RESULT_SELECTED_COMPONENTS = EXTRA_RESULT_COMPONENTS
-        const val EXTRA_RESULT_SELECTED_LABELS = EXTRA_RESULT_LABELS
 
         internal const val SECTION_FAVORITES = "즐겨찾기"
         internal const val SECTION_ALL_APPS = "전체 앱"

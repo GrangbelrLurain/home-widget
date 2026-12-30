@@ -259,7 +259,7 @@ class AppShortcutsTest {
     }
 
     @Test
-    fun toggleComponentAppendsRemovesAndReappendsAtEnd() {
+    fun toggleComponentListAppendsRemovesAndReappendsAtEnd() {
         val a = choice(1).component
         val b = choice(2).component
         val c = choice(3).component
@@ -268,10 +268,57 @@ class AppShortcutsTest {
         assertEquals(listOf(a, b, c), favorites)
         favorites = AppShortcutLogic.toggle(favorites, a)
         assertEquals(listOf(b, c), favorites)
-        favorites = AppShortcutLogic.toggleComponent(favorites, a)
+        favorites = AppShortcutLogic.toggle(favorites, a)
         assertEquals(listOf(b, c, a), favorites)
-        assertEquals(listOf(c, a), AppShortcutLogic.toggleFavorite(favorites, b))
+        assertEquals(listOf(c, a), AppShortcutLogic.toggle(favorites, b))
         // Toggling by the overload keeps duplicates out of a clean list.
         assertTrue(AppShortcutLogic.toggle(favorites, c).count { it == c } == 0)
+    }
+
+    @Test
+    fun mergeExternalChangesKeepsScreenEditsWhenStoredUnchanged() {
+        val baseline = listOf(choice(1), choice(2))
+        val current = listOf(choice(2), choice(1), choice(3))
+        assertEquals(
+            current,
+            AppShortcutLogic.mergeExternalChanges(baseline, current, baseline),
+        )
+    }
+
+    @Test
+    fun mergeExternalChangesAdoptsStoredVerbatimWhenScreenUntouched() {
+        val baseline = listOf(choice(1), choice(2))
+        // External reorder plus an addition: stored order wins entirely.
+        val stored = listOf(choice(2), choice(3), choice(1))
+        assertEquals(
+            stored,
+            AppShortcutLogic.mergeExternalChanges(baseline, baseline, stored),
+        )
+    }
+
+    @Test
+    fun mergeExternalChangesAppendsExternalAddsAndDropsExternalRemovals() {
+        val baseline = listOf(choice(1), choice(2), choice(3))
+        // Screen: moved 3 to the front and added 4 (all unsaved).
+        val current = listOf(choice(3), choice(1), choice(2), choice(4))
+        // Outside: removed 2, added 5 at the end.
+        val stored = listOf(choice(1), choice(3), choice(5))
+        assertEquals(
+            listOf(choice(3), choice(1), choice(4), choice(5)),
+            AppShortcutLogic.mergeExternalChanges(baseline, current, stored),
+        )
+    }
+
+    @Test
+    fun mergeExternalChangesKeepsScreenPositionWhenBothAddedSameApp() {
+        val baseline = listOf(choice(1))
+        val current = listOf(choice(1), choice(2))
+        val stored = listOf(choice(1), choice(2), choice(3))
+        // 2 was added on both sides: it stays where the screen put it,
+        // and only the purely external addition (3) appends.
+        assertEquals(
+            listOf(choice(1), choice(2), choice(3)),
+            AppShortcutLogic.mergeExternalChanges(baseline, current, stored),
+        )
     }
 }

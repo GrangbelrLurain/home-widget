@@ -24,6 +24,7 @@ import com.deletehorizon.homewidget.pure.WidgetPrefs
 import com.deletehorizon.homewidget.pure.ScheduleLogic
 import com.deletehorizon.homewidget.ui.AllAppsActivity
 import com.deletehorizon.homewidget.ui.AppListItem
+import com.deletehorizon.homewidget.ui.AppListRow
 import com.deletehorizon.homewidget.ui.EventDetailActivity
 import com.deletehorizon.homewidget.ui.SettingsActivity
 import com.deletehorizon.homewidget.widget.RenderModel
@@ -656,6 +657,57 @@ class WidgetScreenshotTest {
         drawActivityToPng(
             activity.window.decorView, 720, 1280, Bg.BUSY,
             File(outDir, "all_apps_screen.png"),
+        )
+        controller.pause().stop().destroy()
+    }
+
+    /**
+     * Picker multi-select screenshot: favorites checked in the 즐겨찾기
+     * section, one plain app additionally checked in 전체 앱, and the
+     * fixed 완료 (N개) button at the bottom. Fictional apps only.
+     */
+    @Test
+    fun renderAllAppsPickerScreenshot() {
+        context.resources.displayMetrics.apply {
+            @Suppress("DEPRECATION")
+            scaledDensity = 2f
+            density = 2f
+        }
+        val outDir = screenshotsDir().apply { mkdirs() }
+        val (regular, bold) = screenshotFonts()
+        SettingsStore(context).save(WidgetPrefs())
+        WidgetFixtures.seedFakeIcons(80)
+        val labels = listOf(
+            "가짜 메일", "가짜 사진", "가짜 시계", "가짜 음악", "가짜 지도", "가짜 카메라",
+        )
+        val items = labels.mapIndexed { i, label ->
+            val component = WidgetFixtures.fakeComponent(WidgetFixtures.FAKE_SHORTCUTS[i % 6])
+            AppListItem(label, component, AppIcons.bitmap(context, component, 80))
+        }
+        // 가짜 음악(4번 컴포넌트)과 가짜 메일(1번)이 이미 등록되어 체크됨.
+        val initialSelection = listOf(
+            WidgetFixtures.FAKE_SHORTCUTS[3],
+            WidgetFixtures.FAKE_SHORTCUTS[0],
+        )
+        val controller = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(context, initialSelection),
+        ).create().start().resume()
+        val activity = controller.get()
+        Thread.sleep(300)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        activity.showApps(items)
+        // Check one more plain app (가짜 지도) so 완료 reads 완료 (3개).
+        val list = activity.findViewById<android.widget.ListView>(R.id.list_all_apps)
+        val adapter = list.adapter
+        val position = (0 until adapter.count).first { pos ->
+            (adapter.getItem(pos) as? AppListRow.App)?.item?.label == "가짜 지도"
+        }
+        (adapter.getView(position, null, list) as ViewGroup).performClick()
+        if (regular != null) applyFont(activity.window.decorView, regular, bold)
+        drawActivityToPng(
+            activity.window.decorView, 720, 1280, Bg.BUSY,
+            File(outDir, "all_apps_picker.png"),
         )
         controller.pause().stop().destroy()
     }

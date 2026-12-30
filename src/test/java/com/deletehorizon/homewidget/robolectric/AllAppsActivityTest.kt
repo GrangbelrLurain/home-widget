@@ -749,6 +749,144 @@ class AllAppsActivityTest {
         )
     }
 
+    @Test
+    fun pickerCheckboxIsMeasuredInsideRowEvenWithLongNames() {
+        saveFavorites(listOf(flat(3)))
+        val picker = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(context, listOf(flat(3))),
+        ).create().start().resume().get()
+        val longFavorite = "매우 긴 이름의 즐겨찾기 앱입니다 ".repeat(3).trim()
+        val longPlain = "매우 긴 이름의 일반 앱입니다 ".repeat(3).trim()
+        picker.showApps(
+            listOf(
+                fakeItem(3, longFavorite),
+                fakeItem(2, longPlain),
+            ),
+        )
+        val adapter = adapterOf(picker)
+        val list = picker.findViewById<ListView>(R.id.list_all_apps)
+        // Favorite row (position 1) and plain row (position 3).
+        for (position in listOf(1, 3)) {
+            val row = adapter.getView(position, null, list) as LinearLayout
+            row.layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            row.measure(
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            row.layout(0, 0, row.measuredWidth, row.measuredHeight)
+            val checkBox = checkBoxOf(row)
+            assertTrue(
+                "checkbox width must be > 0 at position $position",
+                checkBox.width > 0,
+            )
+            assertTrue(checkBox.left >= 0)
+            assertTrue(
+                "checkbox must sit inside the row at position $position",
+                checkBox.right <= row.width,
+            )
+        }
+    }
+
+    @Test
+    fun pickerLabelsStayAlignedWhenSelectionHasDuplicates() {
+        // The duplicate Charlie entry must not shift Delta's label onto
+        // the duplicate's name.
+        val picker = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(
+                context,
+                listOf(flat(3), flat(3), flat(1)),
+                listOf("Charlie", "중복 이름", "Delta"),
+            ),
+        ).create().start().resume().get()
+        doneButton(picker).performClick()
+        val result = shadowOf(picker).resultIntent
+        assertEquals(
+            listOf(flat(3), flat(1)),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS),
+        )
+        assertEquals(
+            listOf("Charlie", "Delta"),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_LABELS),
+        )
+    }
+
+    @Test
+    fun recycledCheckedPickerRowDoesNotPolluteSelection() {
+        saveFavorites(emptyList())
+        val picker = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(context, emptyList()),
+        ).create().start().resume().get()
+        picker.showApps(unsortedItems())
+        tapLabel(picker, "Alpha")
+        val adapter = adapterOf(picker)
+        val list = picker.findViewById<ListView>(R.id.list_all_apps)
+        // Positions in plain label order: Alpha 0, Bravo 1, Charlie 2, Delta 3.
+        val alphaRow = adapter.getView(0, null, list) as LinearLayout
+        assertTrue(checkBoxOf(alphaRow).isChecked)
+
+        // Recycle Alpha's checked row view for the unchecked Bravo row:
+        // the checkbox and the label must show Bravo, unchecked.
+        val bravoRow = adapter.getView(1, alphaRow, list) as LinearLayout
+        assertSame(alphaRow, bravoRow)
+        assertEquals("Bravo", labelText(bravoRow, favorite = false))
+        assertEquals("Bravo", bravoRow.contentDescription)
+        assertFalse(checkBoxOf(bravoRow).isChecked)
+
+        // Tapping the recycled row toggles Bravo only; Alpha stays checked.
+        bravoRow.performClick()
+        assertTrue(checkBoxOf(bravoRow).isChecked)
+        doneButton(picker).performClick()
+        assertEquals(
+            listOf(flat(2), flat(4)),
+            shadowOf(picker).resultIntent
+                .getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS),
+        )
+    }
+
+    @Test
+    fun recycledNormalRowsRetargetLongPressAndItsAccessibilityName() {
+        saveFavorites(listOf(flat(3), flat(1)))
+        val activity = Robolectric.buildActivity(AllAppsActivity::class.java)
+            .create().start().resume().get()
+        activity.showApps(unsortedItems())
+        val adapter = adapterOf(activity)
+        val list = activity.findViewById<ListView>(R.id.list_all_apps)
+        // Rows: header, Charlie(fav), Delta(fav), header, Alpha, Bravo.
+        val charlieRow = adapter.getView(1, null, list) as LinearLayout
+        assertEquals("즐겨찾기 해제", longClickLabelOf(charlieRow))
+
+        // Recycled into Delta's favorite row: same view, Delta's target
+        // and still the 해제 action name.
+        val deltaRow = adapter.getView(2, charlieRow, list) as LinearLayout
+        assertSame(charlieRow, deltaRow)
+        assertEquals("Delta", labelText(deltaRow, favorite = true))
+        assertEquals("즐겨찾기 해제", longClickLabelOf(deltaRow))
+        assertTrue(deltaRow.performLongClick())
+        // Delta was removed, Charlie was not touched.
+        assertEquals(listOf(flat(3)), SettingsStore(context).load().appShortcutComponents)
+
+        // Rows now: header, Charlie(fav), header, Alpha, Bravo, Delta.
+        // Recycle Alpha's plain row into Bravo's: the long-press must
+        // add Bravo (with the 추가 name), not Alpha.
+        val alphaRow = adapter.getView(3, null, list) as LinearLayout
+        assertEquals("즐겨찾기 추가", longClickLabelOf(alphaRow))
+        val bravoRow = adapter.getView(4, alphaRow, list) as LinearLayout
+        assertSame(alphaRow, bravoRow)
+        assertEquals("Bravo", labelText(bravoRow, favorite = false))
+        assertEquals("즐겨찾기 추가", longClickLabelOf(bravoRow))
+        assertTrue(bravoRow.performLongClick())
+        assertEquals(
+            listOf(flat(3), flat(4)),
+            SettingsStore(context).load().appShortcutComponents,
+        )
+    }
+
     private fun longClickLabelOf(row: View): String? {
         val action = row.createAccessibilityNodeInfo().actionList.firstOrNull {
             it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK

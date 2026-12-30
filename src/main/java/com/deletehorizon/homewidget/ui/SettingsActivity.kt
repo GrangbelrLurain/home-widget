@@ -82,6 +82,14 @@ class SettingsActivity : AppCompatActivity() {
     private var calendars: List<CalendarInfo> = emptyList()
     private var selectedShortcuts: MutableList<AppChoice> = mutableListOf()
 
+    /**
+     * The stored shortcut list as last read by this screen. Favorites
+     * changed elsewhere while settings is open (all-apps long-press)
+     * are merged against this baseline instead of being overwritten
+     * by the next settings save; preserved across recreation.
+     */
+    private var savedShortcutsBaseline: List<AppChoice> = emptyList()
+
     private lateinit var inputBaseUrl: EditText
     private lateinit var inputToken: EditText
     private lateinit var textTokenState: TextView
@@ -226,6 +234,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         InstallForegroundTracker.isInForeground = true
         updateStore().registerChangeListener(updateStateListener)
+        refreshShortcutsFromStore()
         renderUpdateSection()
     }
 
@@ -330,6 +339,20 @@ class SettingsActivity : AppCompatActivity() {
             val component = ComponentName.unflattenFromString(flat) ?: return@mapNotNull null
             AppChoice(flat, AppIcons.labelFor(this, component))
         }.toMutableList()
+        // The merge baseline is the stored list as last read; it is
+        // restored alongside the pending selection so recreation does
+        // not forget which stored state the screen started from.
+        val restoredBaseline =
+            savedInstanceState?.getStringArrayList(KEY_BASELINE_SHORTCUTS_STATE)
+        val restoredBaselineLabels =
+            savedInstanceState?.getStringArrayList(KEY_BASELINE_LABELS_STATE)
+        val baselineFlats = restoredBaseline ?: prefs.appShortcutComponents
+        savedShortcutsBaseline = baselineFlats.mapIndexedNotNull { index, flat ->
+            val component = ComponentName.unflattenFromString(flat) ?: return@mapIndexedNotNull null
+            val label = restoredBaselineLabels?.getOrNull(index)?.takeIf { it.isNotBlank() }
+                ?: AppIcons.labelFor(this, component)
+            AppChoice(flat, label)
+        }
         rebuildShortcutRows()
     }
 
@@ -339,6 +362,40 @@ class SettingsActivity : AppCompatActivity() {
             KEY_SELECTED_SHORTCUTS_STATE,
             ArrayList(selectedShortcuts.map { it.component }),
         )
+        outState.putStringArrayList(
+            KEY_BASELINE_SHORTCUTS_STATE,
+            ArrayList(savedShortcutsBaseline.map { it.component }),
+        )
+        outState.putStringArrayList(
+            KEY_BASELINE_LABELS_STATE,
+            ArrayList(savedShortcutsBaseline.map { it.label }),
+        )
+    }
+
+    /**
+     * Re-reads the stored shortcuts and merges changes made elsewhere
+     * (all-apps long-press) into the pending selection: external
+     * additions append, external removals drop out, and unsaved screen
+     * edits are kept. The baseline then advances to what was just read.
+     * Called on resume and again right before saving, so a settings
+     * save can never silently revert an outside change.
+     */
+    private fun refreshShortcutsFromStore() {
+        if (!::appShortcutList.isInitialized) return
+        val stored = SettingsStore(this).load().appShortcutComponents.mapNotNull { flat ->
+            val component = ComponentName.unflattenFromString(flat) ?: return@mapNotNull null
+            AppChoice(flat, AppIcons.labelFor(this, component))
+        }
+        val merged = AppShortcutLogic.mergeExternalChanges(
+            baseline = savedShortcutsBaseline,
+            current = selectedShortcuts,
+            stored = stored,
+        )
+        if (merged.map { it.component } != selectedShortcuts.map { it.component }) {
+            selectedShortcuts = merged.toMutableList()
+            rebuildShortcutRows()
+        }
+        savedShortcutsBaseline = stored
     }
 
     /** "앱 여러 개 고르기": open the all-apps screen in picker mode (search included). */
@@ -360,15 +417,10 @@ class SettingsActivity : AppCompatActivity() {
         if (requestCode != REQUEST_PICK_APP || resultCode != RESULT_OK) return
         // The picker returns the whole selection in order; it replaces
         // the pending shortcuts wholesale (saving still happens only
-        // from the settings save button). The old single-pick extras
-        // are still accepted as a one-item result.
+        // from the settings save button).
         val components = data?.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS)
-            ?: data?.getStringArrayListExtra("result_component_list")
-            ?: data?.getStringExtra(AllAppsActivity.EXTRA_RESULT_COMPONENT)?.let { listOf(it) }
             ?: return
         val labels = data?.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_LABELS)
-            ?: data?.getStringArrayListExtra("result_label_list")
-            ?: data?.getStringExtra(AllAppsActivity.EXTRA_RESULT_LABEL)?.let { listOf(it) }
             ?: emptyList()
         val seen = mutableSetOf<String>()
         selectedShortcuts = components.mapIndexedNotNull { index, flat ->
@@ -797,6 +849,9 @@ class SettingsActivity : AppCompatActivity() {
             sawCalendar = true
             if (child.isChecked) (child.tag as? Long)?.let { checkedCalendarIds += it }
         }
+        // Last chance to pick up favorites changed elsewhere while this
+        // screen was open, so the save below cannot revert them.
+        refreshShortcutsFromStore()
         val previous = SettingsStore(this).load()
         val locationLabel = if (spinnerLocation.selectedItemPosition in CITY_PRESETS.indices) {
             CITY_PRESETS[spinnerLocation.selectedItemPosition].label
@@ -851,6 +906,8 @@ class SettingsActivity : AppCompatActivity() {
         private const val REQUEST_NOTIFICATIONS = 43
         private const val REQUEST_PICK_APP = 44
         private const val KEY_SELECTED_SHORTCUTS_STATE = "selected_shortcuts_state"
+        private const val KEY_BASELINE_SHORTCUTS_STATE = "baseline_shortcuts_state"
+        private const val KEY_BASELINE_LABELS_STATE = "baseline_labels_state"
         const val TOKEN_UNREADABLE_MESSAGE =
             "저장된 토큰을 읽지 못했어요. 다시 시도해도 같으면 토큰을 다시 입력해 주세요."
     }

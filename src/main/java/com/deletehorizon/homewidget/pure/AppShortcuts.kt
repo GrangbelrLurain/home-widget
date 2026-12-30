@@ -53,13 +53,49 @@ object AppShortcutLogic {
     fun toggle(list: List<String>, component: String): List<String> =
         if (component in list) list.filter { it != component } else list + component
 
-    /** Alias of [toggle] for component lists, named after what it toggles. */
-    fun toggleComponent(list: List<String>, component: String): List<String> =
-        toggle(list, component)
-
-    /** Alias of the component-list [toggle], for favorite-list call sites. */
-    fun toggleFavorite(list: List<String>, component: String): List<String> =
-        toggle(list, component)
+    /**
+     * Merges shortcuts changed outside the settings screen (e.g. by a
+     * long-press in the all-apps list) into the screen's not-yet-saved
+     * selection.
+     *
+     * [baseline] is the stored list as last read by the screen, [current]
+     * is the screen's pending list (with unsaved adds/removes/reorders)
+     * and [stored] is the store re-read now.
+     *
+     * - Stored unchanged since [baseline]: [current] wins as-is.
+     * - Screen untouched ([current] still equals [baseline]): [stored]
+     *   wins verbatim, order included.
+     * - Both changed: the screen's edits and order are kept, except
+     *   that apps removed from the store (in [baseline] but not in
+     *   [stored]) drop out of the screen list too, and apps added to
+     *   the store (in [stored] but not in [baseline]) append at the end
+     *   in stored order -- unless the screen already added the same app,
+     *   which stays at the screen's position.
+     */
+    fun mergeExternalChanges(
+        baseline: List<AppChoice>,
+        current: List<AppChoice>,
+        stored: List<AppChoice>,
+    ): List<AppChoice> {
+        val base = baseline.distinctBy { it.component }
+        val cur = current.distinctBy { it.component }
+        val sto = stored.distinctBy { it.component }
+        val baseComponents = base.map { it.component }
+        val curComponents = cur.map { it.component }
+        val stoComponents = sto.map { it.component }
+        if (stoComponents == baseComponents) return cur
+        if (curComponents == baseComponents) return sto
+        val baseSet = baseComponents.toSet()
+        val stoSet = stoComponents.toSet()
+        val kept = cur.filter { choice ->
+            !(choice.component in baseSet && choice.component !in stoSet)
+        }
+        val keptComponents = kept.map { it.component }.toSet()
+        val additions = sto.filter { choice ->
+            choice.component !in baseSet && choice.component !in keptComponents
+        }
+        return kept + additions
+    }
 
     fun removeAt(list: List<AppChoice>, index: Int): List<AppChoice> =
         if (index in list.indices) list.filterIndexed { i, _ -> i != index } else list
