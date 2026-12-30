@@ -34,7 +34,7 @@ class InsetsTest {
             .build()
 
     @Test
-    fun imeInsetPadsBottomByLargestValueAndBarsCutoutPadSides() {
+    fun imeInsetPadsBottomByLargestValueAndSidesTakeMaxOfBarsAndCutout() {
         val activity = Robolectric.buildActivity(AllAppsActivity::class.java)
             .create().start().resume().get()
         val root = activity.findViewById<View>(R.id.all_apps_root)
@@ -44,19 +44,20 @@ class InsetsTest {
         val baseBottom = root.paddingBottom
 
         // Keyboard up: bottom padding grows by the IME inset (the
-        // largest of bars/cutout/ime), sides add bars + cutout to the
-        // existing padding, top takes the larger of bars and cutout.
+        // largest of bars/cutout/ime). Each other side takes the larger
+        // of the bar and cutout inset on that same side (both present):
+        // cutout wins on the left/top, bars win on the right.
         ViewCompat.dispatchApplyWindowInsets(
             root,
             insets(
                 bars = Insets.of(5, 11, 7, 13),
-                cutout = Insets.of(3, 20, 4, 17),
+                cutout = Insets.of(9, 20, 4, 17),
                 imeBottom = 300,
             ),
         )
-        assertEquals(baseLeft + 5 + 3, root.paddingLeft)
+        assertEquals(baseLeft + 9, root.paddingLeft)
         assertEquals(baseTop + 20, root.paddingTop)
-        assertEquals(baseRight + 7 + 4, root.paddingRight)
+        assertEquals(baseRight + 7, root.paddingRight)
         assertEquals(baseBottom + 300, root.paddingBottom)
 
         // Keyboard down again: the bottom padding shrinks back to the
@@ -65,7 +66,7 @@ class InsetsTest {
             root,
             insets(
                 bars = Insets.of(5, 11, 7, 13),
-                cutout = Insets.of(3, 20, 4, 17),
+                cutout = Insets.of(9, 20, 4, 17),
                 imeBottom = 0,
             ),
         )

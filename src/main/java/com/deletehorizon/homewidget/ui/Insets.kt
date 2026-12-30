@@ -14,8 +14,9 @@ import kotlin.math.max
  * off, a plain adjustResize does not shrink the window, so the bottom
  * padding must grow by the taller of the system bars, the display
  * cutout and the keyboard -- otherwise the keyboard covers content
- * pinned to the bottom (the picker's 완료 button). Left/right add the
- * bar and cutout insets on top of the existing padding.
+ * pinned to the bottom (the picker's 완료 button). On the other sides
+ * the larger of the bar and cutout insets is added to the existing
+ * padding (they overlap rather than stack).
  */
 fun Activity.applyEdgeToEdgeInsets(root: View) {
     WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -28,9 +29,9 @@ fun Activity.applyEdgeToEdgeInsets(root: View) {
         val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
         val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
         view.updatePadding(
-            left = baseLeft + bars.left + cutout.left,
+            left = baseLeft + max(bars.left, cutout.left),
             top = baseTop + max(bars.top, cutout.top),
-            right = baseRight + bars.right + cutout.right,
+            right = baseRight + max(bars.right, cutout.right),
             bottom = baseBottom + maxOf(bars.bottom, cutout.bottom, ime.bottom),
         )
         insets

@@ -883,6 +883,12 @@ class SettingsActivity : AppCompatActivity() {
             calendarsConfigured = previous.calendarsConfigured || sawCalendar,
         )
         SettingsStore(this).save(prefs)
+        // The store now holds exactly this screen's list: advance the
+        // merge baseline to it, so later external-change merges (and
+        // saves after recreation) do not resurrect or drop apps based
+        // on the stale pre-save baseline. Early returns above never
+        // reach this and keep the old baseline.
+        savedShortcutsBaseline = selectedShortcuts.toList()
         inputToken.text?.clear()
         refreshTokenState(prefs)
         WidgetUpdater.updateAll(this)

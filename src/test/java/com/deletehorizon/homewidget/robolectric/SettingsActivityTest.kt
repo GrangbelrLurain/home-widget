@@ -400,6 +400,126 @@ class SettingsActivityTest {
         )
     }
 
+    private fun removeShortcutRow(activity: SettingsActivity, index: Int) {
+        val list = activity.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
+        // Rows: icon, label, up, down, remove.
+        (list.getChildAt(index) as android.view.ViewGroup).getChildAt(4).performClick()
+    }
+
+    private fun saveSettings(activity: SettingsActivity) {
+        activity.findViewById<EditText>(R.id.input_base_url).setText("")
+        activity.findViewById<android.widget.Button>(R.id.button_save).performClick()
+    }
+
+    private fun savedShortcuts(): List<String> =
+        SettingsStore(context).load().appShortcutComponents
+
+    @Test
+    fun baselineAdvancesOnSaveSoRemovingSavedAppStaysRemoved() {
+        // (A) [A,B] -> add C -> save -> remove C -> save: result [A,B].
+        WidgetFixtures.seedFakeIcons(40)
+        val a = WidgetFixtures.FAKE_SHORTCUTS[0]
+        val b = WidgetFixtures.FAKE_SHORTCUTS[1]
+        val c = WidgetFixtures.FAKE_SHORTCUTS[2]
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(appShortcutComponents = listOf(a, b)),
+        )
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        deliverPickerResult(activity, listOf(a, b, c), WidgetFixtures.FAKE_LABELS.take(3))
+        saveSettings(activity)
+        assertEquals(listOf(a, b, c), savedShortcuts())
+
+        removeShortcutRow(activity, 2)
+        assertEquals(listOf("가짜 지도", "가짜 메일"), shortcutRowLabels(activity))
+        saveSettings(activity)
+        assertEquals(listOf(a, b), savedShortcuts())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun baselineAdvancesOnSaveSoPickerReaddedAppSurvivesResume() {
+        // (B) [A,B] -> remove B -> save -> picker re-adds B -> onResume.
+        WidgetFixtures.seedFakeIcons(40)
+        val a = WidgetFixtures.FAKE_SHORTCUTS[0]
+        val b = WidgetFixtures.FAKE_SHORTCUTS[1]
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(appShortcutComponents = listOf(a, b)),
+        )
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        removeShortcutRow(activity, 1)
+        saveSettings(activity)
+        assertEquals(listOf(a), savedShortcuts())
+
+        deliverPickerResult(activity, listOf(a, b), WidgetFixtures.FAKE_LABELS.take(2))
+        controller.pause().resume()
+        assertEquals(listOf("가짜 지도", "가짜 메일"), shortcutRowLabels(activity))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun baselineAdvancesOnSaveSoExternalRemovalAfterSaveIsAdopted() {
+        // (C) [A,B] -> add C -> save -> external remove C -> onResume.
+        WidgetFixtures.seedFakeIcons(40)
+        val a = WidgetFixtures.FAKE_SHORTCUTS[0]
+        val b = WidgetFixtures.FAKE_SHORTCUTS[1]
+        val c = WidgetFixtures.FAKE_SHORTCUTS[2]
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(appShortcutComponents = listOf(a, b)),
+        )
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        val activity = controller.get()
+        deliverPickerResult(activity, listOf(a, b, c), WidgetFixtures.FAKE_LABELS.take(3))
+        saveSettings(activity)
+        assertEquals(listOf(a, b, c), savedShortcuts())
+
+        SettingsStore(context).saveAppShortcutComponents(listOf(a, b))
+        controller.pause().resume()
+        assertEquals(listOf("가짜 지도", "가짜 메일"), shortcutRowLabels(activity))
+        saveSettings(activity)
+        assertEquals(listOf(a, b), savedShortcuts())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun baselineAdvancesOnSaveAcrossRecreation() {
+        // (D) (A) with recreation after the first save: same result.
+        WidgetFixtures.seedFakeIcons(40)
+        val a = WidgetFixtures.FAKE_SHORTCUTS[0]
+        val b = WidgetFixtures.FAKE_SHORTCUTS[1]
+        val c = WidgetFixtures.FAKE_SHORTCUTS[2]
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(appShortcutComponents = listOf(a, b)),
+        )
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java)
+            .create().start().resume()
+        deliverPickerResult(
+            controller.get(),
+            listOf(a, b, c),
+            WidgetFixtures.FAKE_LABELS.take(3),
+        )
+        saveSettings(controller.get())
+        assertEquals(listOf(a, b, c), savedShortcuts())
+
+        // Remove C, then recreate: the restored screen must still show
+        // [A,B] (with a stale baseline the recreate-resume merge would
+        // resurrect C from the store).
+        removeShortcutRow(controller.get(), 2)
+        controller.recreate()
+        val recreated = controller.get()
+        assertEquals(
+            listOf("가짜 지도", "가짜 메일"),
+            shortcutRowLabels(recreated),
+        )
+        saveSettings(recreated)
+        assertEquals(listOf(a, b), savedShortcuts())
+        controller.pause().stop().destroy()
+    }
+
     private fun allTexts(root: android.view.View): List<String> {
         val out = mutableListOf<String>()
         fun walk(v: android.view.View) {

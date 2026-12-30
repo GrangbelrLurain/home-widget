@@ -342,7 +342,6 @@ class AllAppsActivity : AppCompatActivity() {
             syncingCheckBox = true
             isChecked = selected
             syncingCheckBox = false
-            jumpDrawablesToCurrentState()
         }
         rowView.contentDescription = buildList {
             if (rowView.tag == VIEW_TYPE_FAVORITE) add(SECTION_FAVORITES)
