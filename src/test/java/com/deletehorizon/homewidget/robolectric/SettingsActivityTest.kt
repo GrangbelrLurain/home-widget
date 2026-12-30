@@ -120,6 +120,9 @@ class SettingsActivityTest {
         assertEquals(WidgetFixtures.FAKE_SHORTCUTS.take(2), saved.appShortcutComponents)
     }
 
+    // Changed for multi-select: the picker returns the whole selection
+    // as lists, which replace the pending shortcuts; the button reads
+    // "앱 여러 개 고르기".
     @Test
     fun pickerAddReturnsSelectionPreservesInputsAndSurvivesRecreate() {
         WidgetFixtures.seedFakeIcons(40)
@@ -128,7 +131,9 @@ class SettingsActivityTest {
         val activity = controller.get()
         val baseUrl = activity.findViewById<EditText>(R.id.input_base_url)
         baseUrl.setText("https://example.com")
-        activity.findViewById<android.widget.Button>(R.id.button_app_add).performClick()
+        val addButton = activity.findViewById<android.widget.Button>(R.id.button_app_add)
+        assertEquals("앱 여러 개 고르기", addButton.text.toString())
+        addButton.performClick()
         val started = shadowOf(activity).nextStartedActivityForResult
         assertEquals(
             com.deletehorizon.homewidget.ui.AllAppsActivity::class.java.name,
@@ -137,24 +142,76 @@ class SettingsActivityTest {
         assertEquals(true, started.intent.getBooleanExtra(
             com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_PICKER_MODE, false,
         ))
-        val flat = WidgetFixtures.FAKE_SHORTCUTS[0]
         val data = android.content.Intent().apply {
-            putExtra(com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_COMPONENT, flat)
-            putExtra(com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_LABEL, "가짜 지도")
+            putStringArrayListExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_COMPONENTS,
+                ArrayList(WidgetFixtures.FAKE_SHORTCUTS.take(2)),
+            )
+            putStringArrayListExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_LABELS,
+                ArrayList(listOf("가짜 지도", "가짜 메일")),
+            )
         }
         shadowOf(activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, data)
-        // Unsaved input typed before picking is still there, and the pick is listed.
+        // Unsaved input typed before picking is still there, and both
+        // picked apps are listed.
         assertEquals("https://example.com", baseUrl.text.toString())
         val list = activity.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
-        assertEquals(1, list.childCount)
-        // Picking the same app again does not duplicate it.
+        assertEquals(2, list.childCount)
+        // Receiving the same result again does not duplicate anything.
         shadowOf(activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, data)
-        assertEquals(1, list.childCount)
+        assertEquals(2, list.childCount)
         // Rotation/process recreation keeps the unsaved selection.
         controller.recreate()
         val recreated = controller.get()
         val recreatedList = recreated.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
-        assertEquals(1, recreatedList.childCount)
+        assertEquals(2, recreatedList.childCount)
+    }
+
+    @Test
+    fun pickerResultReplacesPendingSelectionWholesaleAndCancelKeepsIt() {
+        WidgetFixtures.seedFakeIcons(40)
+        SettingsStore(context).save(
+            com.deletehorizon.homewidget.pure.WidgetPrefs(
+                appShortcutComponents = WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            ),
+        )
+        val activity = launch()
+        val list = activity.findViewById<android.view.ViewGroup>(R.id.app_shortcut_list)
+        assertEquals(2, list.childCount)
+        val addButton = activity.findViewById<android.widget.Button>(R.id.button_app_add)
+
+        // A picker result replaces the pending selection wholesale --
+        // it does not append to it.
+        addButton.performClick()
+        val started = shadowOf(activity).nextStartedActivityForResult
+        val data = android.content.Intent().apply {
+            putStringArrayListExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_COMPONENTS,
+                ArrayList(listOf(WidgetFixtures.FAKE_SHORTCUTS[5])),
+            )
+            putStringArrayListExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_LABELS,
+                ArrayList(listOf("가짜 사진")),
+            )
+        }
+        shadowOf(activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, data)
+        assertEquals(1, list.childCount)
+
+        // Back (RESULT_CANCELED) changes nothing, even with data attached.
+        addButton.performClick()
+        val restarted = shadowOf(activity).nextStartedActivityForResult
+        shadowOf(activity).receiveResult(
+            restarted.intent,
+            android.app.Activity.RESULT_CANCELED,
+            data,
+        )
+        assertEquals(1, list.childCount)
+        // And nothing was saved to the store along the way.
+        assertEquals(
+            WidgetFixtures.FAKE_SHORTCUTS.take(2),
+            SettingsStore(context).load().appShortcutComponents,
+        )
     }
 
     private fun allTexts(root: android.view.View): List<String> {
@@ -190,14 +247,15 @@ class SettingsActivityTest {
         addButton.performClick()
         val started = shadowOf(activity).nextStartedActivityForResult
         assertNotNull("picker must open past six apps", started)
+        // The picker returns all seven in order (multi-select result).
         val data = android.content.Intent().apply {
-            putExtra(
-                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_COMPONENT,
-                WidgetFixtures.fakeShortcuts(7)[6],
+            putStringArrayListExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_COMPONENTS,
+                ArrayList(WidgetFixtures.fakeShortcuts(7)),
             )
-            putExtra(
-                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_LABEL,
-                "일곱 번째 앱",
+            putStringArrayListExtra(
+                com.deletehorizon.homewidget.ui.AllAppsActivity.EXTRA_RESULT_LABELS,
+                ArrayList((1..6).map { "앱$it" } + "일곱 번째 앱"),
             )
         }
         shadowOf(activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, data)

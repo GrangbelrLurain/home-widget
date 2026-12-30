@@ -221,4 +221,57 @@ class AppShortcutsTest {
             AppShortcutLogic.favoritesFirst(list, emptyList()),
         )
     }
+
+    @Test
+    fun toggleAppendsInTapOrderRemovesAndReappendsAtEnd() {
+        var selection = listOf(choice(1), choice(2))
+        // New apps append in tap order; existing picks keep their place.
+        selection = AppShortcutLogic.toggle(selection, choice(3))
+        selection = AppShortcutLogic.toggle(selection, choice(4))
+        assertEquals(
+            listOf(choice(1), choice(2), choice(3), choice(4)),
+            selection,
+        )
+        // Toggling a selected app removes it without moving the rest.
+        selection = AppShortcutLogic.toggle(selection, choice(2))
+        assertEquals(listOf(choice(1), choice(3), choice(4)), selection)
+        // Toggling it back on sends it to the end, not its old slot.
+        selection = AppShortcutLogic.toggle(selection, choice(2))
+        assertEquals(listOf(choice(1), choice(3), choice(4), choice(2)), selection)
+        // Toggling everything off empties the selection.
+        for (choice in selection.toList()) {
+            selection = AppShortcutLogic.toggle(selection, choice)
+        }
+        assertTrue(selection.isEmpty())
+    }
+
+    @Test
+    fun toggleKeepsEntriesMissingFromLoadedListInPlace() {
+        // An existing favorite whose app is no longer installed/launchable
+        // is not in the loaded list, but the selection list still carries
+        // it: toggling other apps must not drop or move it.
+        val gone = choice(9, "없는 앱")
+        var selection = listOf(choice(1), gone, choice(2))
+        selection = AppShortcutLogic.toggle(selection, choice(3))
+        assertEquals(listOf(choice(1), gone, choice(2), choice(3)), selection)
+        selection = AppShortcutLogic.toggle(selection, choice(1))
+        assertEquals(listOf(gone, choice(2), choice(3)), selection)
+    }
+
+    @Test
+    fun toggleComponentAppendsRemovesAndReappendsAtEnd() {
+        val a = choice(1).component
+        val b = choice(2).component
+        val c = choice(3).component
+        var favorites = listOf(a, b)
+        favorites = AppShortcutLogic.toggle(favorites, c)
+        assertEquals(listOf(a, b, c), favorites)
+        favorites = AppShortcutLogic.toggle(favorites, a)
+        assertEquals(listOf(b, c), favorites)
+        favorites = AppShortcutLogic.toggleComponent(favorites, a)
+        assertEquals(listOf(b, c, a), favorites)
+        assertEquals(listOf(c, a), AppShortcutLogic.toggleFavorite(favorites, b))
+        // Toggling by the overload keeps duplicates out of a clean list.
+        assertTrue(AppShortcutLogic.toggle(favorites, c).count { it == c } == 0)
+    }
 }

@@ -18,8 +18,17 @@
     <ListView
         android:id="@+id/list_all_apps"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:layout_marginTop="8dp"
         android:dividerHeight="0dp" />
+
+    <Button
+        android:id="@+id/button_picker_done"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="완료 (0개)"
+        android:visibility="gone" />
 
 </LinearLayout>

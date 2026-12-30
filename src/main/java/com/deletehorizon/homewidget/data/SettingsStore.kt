@@ -56,6 +56,22 @@ class SettingsStore(context: Context) {
     }
 
     /**
+     * Writes only the app-shortcut key, leaving every other saved setting
+     * untouched. Used when a favorite is added/removed outside the
+     * settings screen (the all-apps long-press), so the rest of the
+     * preferences cannot be clobbered by a stale in-memory copy.
+     */
+    fun saveAppShortcutComponents(components: List<String>) {
+        prefs.edit()
+            .putString(KEY_APP_SHORTCUTS, components.joinToString("\n"))
+            .apply()
+    }
+
+    /** Alias of [saveAppShortcutComponents]. */
+    fun setAppShortcutComponents(components: List<String>) =
+        saveAppShortcutComponents(components)
+
+    /**
      * Phones that saved settings before the margin default grew keep 12dp;
      * migrate that exact old default to 20dp exactly once. Any value the user
      * picks afterwards (including 12 again) is left untouched.

@@ -136,6 +136,31 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun saveAppShortcutComponentsWritesOnlyTheShortcutKey() {
+        context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val store = SettingsStore(context)
+        val configured = store.load().copy(
+            baseUrl = "https://example.com",
+            showDateWeather = false,
+            marginDp = 24,
+            locationLabel = "부산",
+            appShortcutComponents = listOf("com.example.b/.B"),
+        )
+        store.save(configured)
+
+        store.saveAppShortcutComponents(listOf("com.example.a/.A", "com.example.b/.B"))
+
+        val loaded = store.load()
+        assertEquals(
+            listOf("com.example.a/.A", "com.example.b/.B"),
+            loaded.appShortcutComponents,
+        )
+        // Every other setting is exactly as configured before.
+        assertEquals(configured.copy(appShortcutComponents = loaded.appShortcutComponents), loaded)
+    }
+
+    @Test
     fun freshInstallDefaultsToMargin20() {
         context.getSharedPreferences("widget_settings", Context.MODE_PRIVATE)
             .edit().clear().commit()

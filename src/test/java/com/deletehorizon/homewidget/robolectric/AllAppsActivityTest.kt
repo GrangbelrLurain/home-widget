@@ -3,6 +3,8 @@ package com.deletehorizon.homewidget.robolectric
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -96,8 +98,10 @@ class AllAppsActivityTest {
         )
     }
 
+    // Changed for multi-select: a tap now toggles the check instead of
+    // returning one app and closing; 완료 returns the whole selection.
     @Test
-    fun pickerModeReturnsSelectionWithoutLaunching() {
+    fun pickerModeTogglesWithoutLaunchingAndDoneReturnsSelection() {
         WidgetFixtures.seedFakeIcons(40)
         val picker = Robolectric.buildActivity(
             AllAppsActivity::class.java,
@@ -108,9 +112,20 @@ class AllAppsActivityTest {
         val list = picker.findViewById<ListView>(R.id.list_all_apps)
         shadowOf(android.os.Looper.getMainLooper()).idle()
         list.performItemClick(list.getChildAt(0), 0, 0)
+        assertEquals(false, picker.isFinishing)
+        val done = picker.findViewById<android.widget.Button>(R.id.button_picker_done)
+        assertEquals("완료 (1개)", done.text.toString())
+        done.performClick()
         assertEquals(true, picker.isFinishing)
         val result = shadowOf(picker).resultIntent
-        assertEquals(component.flattenToString(), result.getStringExtra(AllAppsActivity.EXTRA_RESULT_COMPONENT))
+        assertEquals(
+            listOf(component.flattenToString()),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS),
+        )
+        assertEquals(
+            listOf("가짜 메일"),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_LABELS),
+        )
         assertEquals(null, shadowOf(picker).nextStartedActivity)
     }
 
@@ -148,6 +163,30 @@ class AllAppsActivityTest {
 
     private fun labelText(rowView: View, favorite: Boolean): String =
         (rowView as LinearLayout).getChildAt(if (favorite) 2 else 1).let { (it as TextView).text.toString() }
+
+    private fun checkBoxOf(rowView: View): CheckBox {
+        fun find(view: View): CheckBox? {
+            if (view is CheckBox) return view
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        return checkNotNull(find(rowView)) { "no checkbox in row" }
+    }
+
+    private fun doneButton(activity: AllAppsActivity): Button =
+        activity.findViewById(R.id.button_picker_done)
+
+    /** Taps the app row showing [label] through the adapter view. */
+    private fun tapLabel(activity: AllAppsActivity, label: String) {
+        val adapter = adapterOf(activity)
+        val list = activity.findViewById<ListView>(R.id.list_all_apps)
+        val position = (0 until adapter.count).first { position ->
+            (adapter.getItem(position) as? AppListRow.App)?.item?.label == label
+        }
+        (adapter.getView(position, null, list) as LinearLayout).performClick()
+    }
 
     @Test
     fun favoritesComeFirstInSavedOrderWithHeadingsStarAndNoDuplicates() {
@@ -342,8 +381,11 @@ class AllAppsActivityTest {
         assertEquals("Charlie", rebound.contentDescription)
     }
 
+    // Changed for multi-select: the " · 선택됨" text is gone (a checkbox
+    // shows the state instead), tapping toggles instead of returning,
+    // and only 완료 returns the selection.
     @Test
-    fun pickerModeUsesPendingSelectionOrderKeepsSelectedMarkAndReturnsTap() {
+    fun pickerModeUsesPendingSelectionOrderWithChecksAndDoneReturnsAll() {
         // Saved settings say Alpha; the picker must ignore them in favour
         // of its pending selection (Charlie, Delta, plus a gone app).
         saveFavorites(listOf(flat(2)))
@@ -370,28 +412,66 @@ class AllAppsActivityTest {
             rowLabels(adapter),
         )
 
-        // Picked favorites keep the " · 선택됨" suffix in the text and in
-        // the row's single accessibility label; plain rows have neither
-        // suffix nor favorite announcement.
+        // The label carries no " · 선택됨" suffix any more; the checkbox
+        // shows the state, and the row's single accessibility label
+        // still announces the selection exactly once.
         val favoriteRow = adapter.getView(1, null, list) as LinearLayout
-        assertEquals("Charlie · 선택됨", labelText(favoriteRow, favorite = true))
+        assertEquals("Charlie", labelText(favoriteRow, favorite = true))
         assertEquals("즐겨찾기 · Charlie · 선택됨", favoriteRow.contentDescription)
         assertNull((favoriteRow.getChildAt(2) as TextView).contentDescription)
         assertNull(favoriteRow.getChildAt(1).contentDescription)
+        val favoriteCheck = checkBoxOf(favoriteRow)
+        assertTrue(favoriteCheck.isChecked)
+        assertEquals(
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO,
+            favoriteCheck.importantForAccessibility,
+        )
         val plainRow = adapter.getView(4, null, list) as LinearLayout
         assertEquals("Alpha", labelText(plainRow, favorite = false))
         assertEquals("Alpha", plainRow.contentDescription)
+        assertFalse(checkBoxOf(plainRow).isChecked)
+        // The gone favorite counts toward 완료 (N개) from the start.
+        val done = picker.findViewById<android.widget.Button>(R.id.button_picker_done)
+        assertEquals("완료 (3개)", done.text.toString())
 
         // The heading above the favorites does nothing when tapped...
         assertFalse(adapter.getView(0, null, list).performClick())
         assertFalse(picker.isFinishing)
 
-        // ...while tapping the favorite row returns it without launching.
+        // ...while tapping the favorite row unchecks it in place: the
+        // screen stays open and the frozen sections do not move.
         favoriteRow.performClick()
+        assertFalse(picker.isFinishing)
+        assertFalse(checkBoxOf(favoriteRow).isChecked)
+        assertEquals("완료 (2개)", done.text.toString())
+        assertEquals(
+            listOf(
+                "제목:즐겨찾기",
+                "Charlie(즐겨찾기)",
+                "Delta(즐겨찾기)",
+                "제목:전체 앱",
+                "Alpha",
+                "Bravo",
+            ),
+            rowLabels(adapter),
+        )
+
+        // Checking a plain app also leaves it in the 전체 앱 section.
+        plainRow.performClick()
+        assertTrue(checkBoxOf(plainRow).isChecked)
+        assertEquals("Alpha · 선택됨", plainRow.contentDescription)
+        assertEquals("제목:전체 앱", rowLabels(adapter)[3])
+        assertEquals("Alpha", rowLabels(adapter)[4])
+
+        // 완료 returns the rest in order: Delta (kept its slot), the gone
+        // app (kept its slot), then Alpha (newly checked, appended last).
+        done.performClick()
         assertTrue(picker.isFinishing)
         val result = shadowOf(picker).resultIntent
-        assertEquals(flat(3), result.getStringExtra(AllAppsActivity.EXTRA_RESULT_COMPONENT))
-        assertEquals("Charlie", result.getStringExtra(AllAppsActivity.EXTRA_RESULT_LABEL))
+        assertEquals(
+            listOf(flat(1), "com.example.gone/com.example.gone.Main", flat(2)),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS),
+        )
         assertEquals(null, shadowOf(picker).nextStartedActivity)
     }
 
@@ -434,5 +514,245 @@ class AllAppsActivityTest {
         controller.pause().resume()
         assertEquals(listOf("Alpha", "Charlie", "Delta"), rowLabels(adapter))
         controller.pause().stop().destroy()
+    }
+
+    // --- Multi-select picker (1.10.0) -----------------------------------
+
+    @Test
+    fun pickerDoneReturnsNewChecksInTapOrderAndReaddedAppGoesLast() {
+        val picker = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(context, emptyList()),
+        ).create().start().resume().get()
+        picker.showApps(unsortedItems())
+        val done = doneButton(picker)
+        assertEquals("완료 (0개)", done.text.toString())
+
+        tapLabel(picker, "Charlie")
+        tapLabel(picker, "Alpha")
+        assertEquals("완료 (2개)", done.text.toString())
+        // Off and back on: Charlie moves behind Alpha.
+        tapLabel(picker, "Charlie")
+        tapLabel(picker, "Charlie")
+        assertEquals("완료 (2개)", done.text.toString())
+
+        done.performClick()
+        val result = shadowOf(picker).resultIntent
+        assertEquals(
+            listOf(flat(2), flat(3)),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS),
+        )
+        assertEquals(
+            listOf("Alpha", "Charlie"),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_LABELS),
+        )
+    }
+
+    @Test
+    fun pickerSelectionSurvivesSearchChanges() {
+        saveFavorites(emptyList())
+        val picker = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(context, listOf(flat(3))),
+        ).create().start().resume().get()
+        picker.showApps(unsortedItems())
+        val search = picker.findViewById<EditText>(R.id.input_app_search)
+
+        tapLabel(picker, "Alpha")
+        search.setText("Alpha")
+        val adapter = adapterOf(picker)
+        assertEquals(listOf("Alpha"), rowLabels(adapter).filter { it.startsWith("Alpha") })
+        search.setText("없는앱")
+        assertEquals(0, adapter.count)
+        search.setText("")
+        // Both checks are still on after the searches.
+        assertEquals("완료 (2개)", doneButton(picker).text.toString())
+        doneButton(picker).performClick()
+        assertEquals(
+            listOf(flat(3), flat(2)),
+            shadowOf(picker).resultIntent
+                .getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS),
+        )
+    }
+
+    @Test
+    fun pickerBackCancelsWithoutReturningSelection() {
+        val picker = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(context, listOf(flat(3))),
+        ).create().start().resume().get()
+        picker.showApps(unsortedItems())
+        tapLabel(picker, "Alpha")
+        picker.onBackPressedDispatcher.onBackPressed()
+        assertTrue(picker.isFinishing)
+        assertEquals(android.app.Activity.RESULT_CANCELED, shadowOf(picker).resultCode)
+    }
+
+    @Test
+    fun pickerSelectionAndOrderSurviveRecreationAndOnResume() {
+        val controller = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(context, listOf(flat(3))),
+        ).create().start().resume()
+        val picker = controller.get()
+        picker.showApps(unsortedItems())
+        tapLabel(picker, "Alpha")
+        tapLabel(picker, "Charlie")
+        tapLabel(picker, "Charlie")
+        // Selection order now: Alpha, Charlie. Returning (onResume) with
+        // different saved favorites must not overwrite it.
+        saveFavorites(listOf(flat(4)))
+        controller.pause().resume()
+        assertEquals("완료 (2개)", doneButton(controller.get()).text.toString())
+
+        controller.recreate()
+        val recreated = controller.get()
+        recreated.showApps(unsortedItems())
+        assertEquals("완료 (2개)", doneButton(recreated).text.toString())
+        val adapter = adapterOf(recreated)
+        val list = recreated.findViewById<ListView>(R.id.list_all_apps)
+        val charliePosition = (0 until adapter.count).first { position ->
+            (adapter.getItem(position) as? AppListRow.App)?.item?.label == "Charlie"
+        }
+        val charlieRow = adapter.getView(charliePosition, null, list) as LinearLayout
+        assertTrue(checkBoxOf(charlieRow).isChecked)
+        doneButton(recreated).performClick()
+        assertEquals(
+            listOf(flat(2), flat(3)),
+            shadowOf(recreated).resultIntent
+                .getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS),
+        )
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun pickerDoneDuringLoadingKeepsExistingSelection() {
+        // No showApps() yet: the app list is still loading, but 완료 must
+        // return the existing registration (including the gone app).
+        val picker = Robolectric.buildActivity(
+            AllAppsActivity::class.java,
+            AllAppsActivity.pickerIntent(
+                context,
+                listOf(flat(3), "com.example.gone/com.example.gone.Main"),
+                listOf("Charlie", "없는 앱"),
+            ),
+        ).create().start().resume().get()
+        val done = doneButton(picker)
+        assertEquals("완료 (2개)", done.text.toString())
+        done.performClick()
+        assertTrue(picker.isFinishing)
+        val result = shadowOf(picker).resultIntent
+        assertEquals(
+            listOf(flat(3), "com.example.gone/com.example.gone.Main"),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS),
+        )
+        assertEquals(
+            listOf("Charlie", "없는 앱"),
+            result.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_LABELS),
+        )
+    }
+
+    @Test
+    fun doneButtonHiddenInNormalMode() {
+        saveFavorites(emptyList())
+        val activity = Robolectric.buildActivity(AllAppsActivity::class.java)
+            .create().start().resume().get()
+        activity.showApps(unsortedItems())
+        assertEquals(View.GONE, doneButton(activity).visibility)
+    }
+
+    @Test
+    fun longPressInNormalModeTogglesFavoriteSavesOnlyShortcutsAndToasts() {
+        // Distinct other settings that the long-press save must not touch.
+        SettingsStore(context).save(
+            WidgetPrefs(
+                baseUrl = "https://example.com",
+                marginDp = 24,
+                appShortcutComponents = listOf(flat(3)),
+            ),
+        )
+        val activity = Robolectric.buildActivity(AllAppsActivity::class.java)
+            .create().start().resume().get()
+        activity.showApps(unsortedItems())
+        val adapter = adapterOf(activity)
+        val list = activity.findViewById<ListView>(R.id.list_all_apps)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        while (shadowOf(activity).peekNextStartedActivity() != null) {
+            shadowOf(activity).nextStartedActivity
+        }
+        assertEquals(
+            listOf(
+                "제목:즐겨찾기",
+                "Charlie(즐겨찾기)",
+                "제목:전체 앱",
+                "Alpha",
+                "Bravo",
+                "Delta",
+            ),
+            rowLabels(adapter),
+        )
+
+        // Long-press the plain Alpha row: it becomes a favorite, saved
+        // immediately at the end, sections redraw, the app does not open.
+        val plainRow = adapter.getView(3, null, list) as LinearLayout
+        assertEquals(
+            "즐겨찾기 추가",
+            longClickLabelOf(plainRow),
+        )
+        assertTrue(plainRow.performLongClick())
+        assertFalse(activity.isFinishing)
+        assertNull(shadowOf(activity).peekNextStartedActivity())
+        assertEquals(
+            "즐겨찾기에 추가했어요",
+            org.robolectric.shadows.ShadowToast.getTextOfLatestToast(),
+        )
+        var saved = SettingsStore(context).load()
+        assertEquals(listOf(flat(3), flat(2)), saved.appShortcutComponents)
+        assertEquals("https://example.com", saved.baseUrl)
+        assertEquals(24, saved.marginDp)
+        assertEquals(
+            listOf(
+                "제목:즐겨찾기",
+                "Charlie(즐겨찾기)",
+                "Alpha(즐겨찾기)",
+                "제목:전체 앱",
+                "Bravo",
+                "Delta",
+            ),
+            rowLabels(adapter),
+        )
+
+        // Long-press the now-favorite Alpha row: it is removed again.
+        val favoriteRow = adapter.getView(2, null, list) as LinearLayout
+        assertEquals("즐겨찾기 해제", longClickLabelOf(favoriteRow))
+        assertTrue(favoriteRow.performLongClick())
+        assertFalse(activity.isFinishing)
+        assertNull(shadowOf(activity).peekNextStartedActivity())
+        assertEquals(
+            "즐겨찾기에서 뺐어요",
+            org.robolectric.shadows.ShadowToast.getTextOfLatestToast(),
+        )
+        saved = SettingsStore(context).load()
+        assertEquals(listOf(flat(3)), saved.appShortcutComponents)
+        assertEquals("https://example.com", saved.baseUrl)
+        assertEquals(24, saved.marginDp)
+        assertEquals(
+            listOf(
+                "제목:즐겨찾기",
+                "Charlie(즐겨찾기)",
+                "제목:전체 앱",
+                "Alpha",
+                "Bravo",
+                "Delta",
+            ),
+            rowLabels(adapter),
+        )
+    }
+
+    private fun longClickLabelOf(row: View): String? {
+        val action = row.createAccessibilityNodeInfo().actionList.firstOrNull {
+            it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK
+        }
+        return action?.label?.toString()
     }
 }

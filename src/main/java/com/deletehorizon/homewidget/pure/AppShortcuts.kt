@@ -31,6 +31,36 @@ object AppShortcutLogic {
             list + choice
         }
 
+    /**
+     * Toggles [choice] in the ordered multi-selection: a choice that is
+     * not selected is appended at the end (in tap order), a selected one
+     * is removed. Turning an app off and back on therefore moves it to
+     * the end, while choices that were never touched keep their place --
+     * including entries whose app is no longer in the loaded list, which
+     * stay in the list (and keep their slot) until explicitly toggled off.
+     */
+    fun toggle(list: List<AppChoice>, choice: AppChoice): List<AppChoice> =
+        if (list.any { it.component == choice.component }) {
+            list.filter { it.component != choice.component }
+        } else {
+            list + choice
+        }
+
+    /**
+     * Same toggle for a bare component list (the saved favorites): removes
+     * [component] when present, otherwise appends it at the end.
+     */
+    fun toggle(list: List<String>, component: String): List<String> =
+        if (component in list) list.filter { it != component } else list + component
+
+    /** Alias of [toggle] for component lists, named after what it toggles. */
+    fun toggleComponent(list: List<String>, component: String): List<String> =
+        toggle(list, component)
+
+    /** Alias of the component-list [toggle], for favorite-list call sites. */
+    fun toggleFavorite(list: List<String>, component: String): List<String> =
+        toggle(list, component)
+
     fun removeAt(list: List<AppChoice>, index: Int): List<AppChoice> =
         if (index in list.indices) list.filterIndexed { i, _ -> i != index } else list
 

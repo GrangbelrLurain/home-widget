@@ -341,11 +341,15 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
-    /** "앱 추가": open the all-apps screen in picker mode (search included). */
+    /** "앱 여러 개 고르기": open the all-apps screen in picker mode (search included). */
     private fun addSelectedShortcut() {
         @Suppress("DEPRECATION")
         startActivityForResult(
-            AllAppsActivity.pickerIntent(this, selectedShortcuts.map { it.component }),
+            AllAppsActivity.pickerIntent(
+                this,
+                selectedShortcuts.map { it.component },
+                selectedShortcuts.map { it.label },
+            ),
             REQUEST_PICK_APP,
         )
     }
@@ -354,16 +358,26 @@ class SettingsActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_PICK_APP || resultCode != RESULT_OK) return
-        val flat = data?.getStringExtra(AllAppsActivity.EXTRA_RESULT_COMPONENT)
+        // The picker returns the whole selection in order; it replaces
+        // the pending shortcuts wholesale (saving still happens only
+        // from the settings save button). The old single-pick extras
+        // are still accepted as a one-item result.
+        val components = data?.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_COMPONENTS)
+            ?: data?.getStringArrayListExtra("result_component_list")
+            ?: data?.getStringExtra(AllAppsActivity.EXTRA_RESULT_COMPONENT)?.let { listOf(it) }
             ?: return
-        val component = ComponentName.unflattenFromString(flat) ?: return
-        val label = data.getStringExtra(AllAppsActivity.EXTRA_RESULT_LABEL)
-            ?: AppIcons.labelFor(this, component)
-        // Duplicate picks are refused by the pure add().
-        selectedShortcuts = AppShortcutLogic.add(
-            selectedShortcuts,
-            AppChoice(flat, label),
-        ).toMutableList()
+        val labels = data?.getStringArrayListExtra(AllAppsActivity.EXTRA_RESULT_LABELS)
+            ?: data?.getStringArrayListExtra("result_label_list")
+            ?: data?.getStringExtra(AllAppsActivity.EXTRA_RESULT_LABEL)?.let { listOf(it) }
+            ?: emptyList()
+        val seen = mutableSetOf<String>()
+        selectedShortcuts = components.mapIndexedNotNull { index, flat ->
+            if (!seen.add(flat)) return@mapIndexedNotNull null
+            val component = ComponentName.unflattenFromString(flat) ?: return@mapIndexedNotNull null
+            val label = labels.getOrNull(index)?.takeIf { it.isNotBlank() }
+                ?: AppIcons.labelFor(this, component)
+            AppChoice(flat, label)
+        }.toMutableList()
         rebuildShortcutRows()
     }
 
